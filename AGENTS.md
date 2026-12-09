@@ -38,6 +38,7 @@ Tabflip is an Alkaline Software product, held to the studio's standard: minimal,
 | The shortcut, the order, the labels, a round of the switcher, the config, the update (`tabflip-core`, `controller.rs`) | `docs/switcher.md` |
 | A call to macOS: the tap, Accessibility, the window list, focus, SkyLight, the panel's window, the menu bar and the Dock, login, languages, the dev build's signing (`sys/`) | `docs/platform.md` |
 | Looking at a state from a script, measuring a speed | `docs/probing.md` |
+| Making something faster or lighter | `docs/optimize.md` |
 | A release, a script under `scripts/release-*`, CI | `docs/release.md` |
 
 A subagent handed work on a file is told to read its doc too.
@@ -47,7 +48,7 @@ A subagent handed work on a file is told to read its doc too.
 ```
 AGENTS.md         this file
 CHANGELOG.md      what each release changed, for the person installing it
-docs/             design.md, switcher.md, platform.md, probing.md, release.md
+docs/             design.md, switcher.md, platform.md, probing.md, optimize.md, release.md
 crates/tabflip-core/src/
   shortcut.rs     held modifiers and a Mac key code; config text "cmd-tab"; display "⌘ Tab"
   label.rs        a window title to "Gmail"; twins in one app get a second part

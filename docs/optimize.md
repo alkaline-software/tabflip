@@ -1,0 +1,64 @@
+# Optimization
+
+About keeping Tabflip fast and light: the three aims of a pass, how one is done, and the log that makes each pass start where the last one stopped. Tabflip's hot paths are the press of the shortcut (how soon the list is there), each frame of the list, and what it costs sitting in the menu bar all day.
+
+## Rules
+
+- **A pass has three aims:** the best speed; the least use of the computer (CPU, memory, power, wakeups, disk, network, processes); and nothing the app does lost. The third is never traded for the other two.
+- **Measured before and after,** with a stopwatch in a copy or a throwaway test, taken out when done (`docs/probing.md`, Measuring). The numbers go in the log.
+- **Incremental.** A pass reads the log's last entry and looks only at what changed since the commit it names, plus anything it left for later. With no entry, the pass covers everything.
+- **A row's call runs once a row a frame,** and a lookup made at every frame is answered from memory: the app's own writes go into the memory as they go to the disk, and the disk is looked at no more than every half second for another process's write.
+- **A path is a name, not a look at the disk.** Whatever the path's root once did to the disk is done once a run. `config::home` asks the disk and other processes once, at its first call, and after that answers in 70 ns.
+- **Timed in the app, never in `--list`,** for anything AppKit draws. `--list` runs without an `NSApplication`, and AppKit draws there by slower paths: 14 apps' icons took 560 ms there, one of them 450 ms, against 5 to 8 ms for 15 in the app. A figure from `--list` holds only for the window server's and Accessibility's calls.
+- **A frame is timed to a `canvas` painted last,** never to `on_next_frame`, which comes back at the display's next frame, 16.7 ms, whatever the frame cost.
+- **A face is asked for by its family's name** (`sys::has_font_family`), never found by listing every installed family, which took 144 ms of every launch.
+- **A child process only when its answer is needed.** `pgrep` costs 26 ms; `config::home` runs it only at the launch that has a folder to move.
+- **At rest, nothing wakes.** With Settings closed Tabflip is at 0% with no idle wakeups. A passing note's timers are two one-shot timers set at its first draw, never a clock; the hourly look at whether an update is due is the one timer that repeats.
+
+## A pass
+
+1. Read the log's last entry, or with none, take everything.
+2. List what is new since its commit (`git log <commit>..`, `git diff <commit>`), and the parts of the window it draws.
+3. Find the hot paths: what the press does on the main thread (`Controller::begin`, `listed`, `looked`) and how long the look takes (the dev log's `looked:` line); the tap's callback; a frame of the list and of each section of Settings; launch; and at rest, the timers, the display link and the wakeups.
+4. Time each suspect, in a copy with `TABFLIP_HOME` at a scratch folder and the probe's variables (`docs/probing.md`), or in a throwaway test for the core and the tap's callback. A copy never quits or signals the person's Tabflip.
+5. Fix the cause where every caller goes through.
+6. Time it again, the same way.
+7. Check nothing is lost: `cargo test -p tabflip-core -p tabflip-app`, and a probe copy of each part changed (`TABFLIP_SHOT`, `TABFLIP_SHOT_SETTINGS`, `TABFLIP_DEMO_LOOP`), in both appearances and in French or German.
+8. Write the log entry: version and date, the commits covered, what was looked at, what was found with numbers before and after, what was left as it is and why, what was left for later.
+
+## Log
+
+Newest first.
+
+### v0.2.5, 2026-12-09
+
+Covered everything, up to `0d1640f` (the `~/.alkaline/tabflip` folder and the passing notes) and the commit that adds this entry.
+
+Looked at: launch, step by step; `config::home` and `config::path`, the first call and every call after; the tap's callback; what a press does on the main thread (the apps, the window server's stack, the order and the labels, the icons of apps first seen); a frame of the list with 6 and with 60 rows; a frame of each section of Settings; the passing notes' timers; Tabflip at rest. Measured in dev builds (`opt-level` 1, dependencies 2), in probe copies with their own `TABFLIP_HOME`, and in throwaway tests. Five other passes ran on the same Mac at the same time (load average about 13 on 14 cores), so each figure is the median of five runs unless it says otherwise.
+
+Found and fixed:
+
+| What | Before | After |
+|---|---|---|
+| The wordmark's face found at launch (`ui::find_faces`) | 144 ms | 1.5 ms |
+| Launch, `main` to the menu bar item in place | 294 ms | 137 ms |
+| The data folder found at launch, neither the old folder nor the new there (`config::home`) | 26 ms | 34 µs |
+
+- **Launch listed every installed font family** to learn whether Optima or Avenir Next is there. Asked for by name (`sys::has_font_family`, as the studio's template does), the same face is found: Optima, checked both ways in the same run.
+- **`config::home` ran `pgrep` whenever `~/.alkaline/tabflip` was missing**, to learn whether another Tabflip still used the old folder. A new install has neither folder until its first setting or update check is written, so it paid 26 ms at every launch till then. Now another copy is looked for only when there is an old folder to move; the launch that moves one still pays it, 35 to 43 ms, once.
+
+Left as it is:
+
+- `config::home` after its first call: 70 ns, no disk and no process (`TABFLIP_HOME` read, then a kept path); `config::path` 110 ns. Only loading and saving the settings call them. A launch after the move: 8 µs, one look whether the folder is there.
+- The tap's callback, a throwaway test with the system's own key events: 4 ns for a key that passes, 14 ns for the shortcut matched and sent. It takes no lock, and the main thread never waits on it: keys go down an unbounded channel.
+- What a press does on the main thread before the round's look: the apps (`windows::apps`) 0.15 ms for 14 apps and the window server's stack (`windows::on_screen`) 0.33 ms, medians of 21 calls; the order 17 to 19 µs and the labels 0.2 to 0.36 ms for 60 windows (a throwaway test), done twice a round. The labels' check for twins compares each row with every other; at 60 windows it is far inside the 120 ms before the list is due.
+- App icons, drawn on the main thread when an app is first seen (`Controller::looked`): in the app, 0.4 to 0.8 ms each and 3 ms for the first; 5 to 8 ms for 15 apps at once, the tap's first look; 46 ms once with the system's caches cold. Kept after that, a few µs a look. In `--list` the same calls took 560 ms for 14 apps (Rules, Timed in the app), which looked like a reason to draw them off the main thread and was not.
+- A frame of the list, from the top of `render` to a `canvas` painted last, over about 145 frames of `TABFLIP_DEMO_LOOP`, two runs each: 0.19 ms (90th percentile 0.21) with 6 rows, 0.75 ms (0.80) with 60. Put away, the list draws nothing and is not drawn for a change elsewhere.
+- A frame of Settings, the same way, over three runs of steps through each section: General 0.51 ms (0.65), Customize 0.44 ms (0.48), About 0.36 ms (0.40).
+- The passing notes: each sets two one-shot timers at its first draw, at 6 s and 6.4 s, and nothing after. A note drawn and its window closed: in `top`'s two-second samples over 20 s, 0.0% CPU, no idle wakeups and 65 MB; with Settings open on About once the note had passed, 0.0% and no idle wakeups too.
+- The rest of launch: gpui and gpui-component starting, about 95 ms from `main`; the list's window opened, 27 to 38 ms; the menu bar item, 13 ms, of which its five lines' icons drawn by resvg are 6.5 ms. Each is the toolkit's or done once.
+
+Left for later:
+
+- A round's look was not timed: the terminal this pass ran from had no Accessibility, so a probe copy had no tap and `--list` no titles. `docs/switcher.md` says 3 to 35 ms; the next pass times it from a terminal with Accessibility, by the dev log's `looked:` line.
+- If an app's icon is found slow in the app itself, it moves off the main thread: drawn on the background executor, the row taking it when it comes.

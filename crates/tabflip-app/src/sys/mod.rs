@@ -277,6 +277,13 @@ pub fn set_own_language(code: Option<&str>) {
     languages::set_own(code);
 }
 
+/// Whether the system has a font family of this name, asked for that family alone. On the main thread; elsewhere it is not asked, and the caller lists the families.
+pub fn has_font_family(name: &str) -> Option<bool> {
+    let mtm = MainThreadMarker::new()?;
+    let fonts = objc2_app_kit::NSFontManager::sharedFontManager(mtm);
+    Some(fonts.availableMembersOfFontFamily(&objc2_foundation::NSString::from_str(name)).is_some())
+}
+
 /// Open a URL in the app the system gives it to.
 pub fn open_url(url: &str) {
     use objc2_app_kit::NSWorkspace;

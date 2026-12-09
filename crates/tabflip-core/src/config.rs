@@ -127,9 +127,12 @@ pub fn home() -> PathBuf {
     HOME.get_or_init(|| {
         let old: Vec<PathBuf> = dirs::config_dir().map(|d| d.join("tabflip")).into_iter().collect();
         let new = studio().join("tabflip");
-        if !new.exists() && other_copy_running() {
+        // Another copy is looked for only when there is a folder to move: `pgrep` took 26 ms, and a Mac that never had the old folder would pay it at every launch until the first setting is written.
+        if !new.exists() {
             if let Some(from) = old.iter().find(|p| p.is_dir()) {
-                return from.clone();
+                if other_copy_running() {
+                    return from.clone();
+                }
             }
         }
         settle(&new, &old)

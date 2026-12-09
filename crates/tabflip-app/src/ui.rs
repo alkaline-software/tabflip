@@ -23,10 +23,11 @@ struct Faces {
 
 impl Global for Faces {}
 
-/// The system's faces looked at once, at start: the name's is Optima, else Avenir Next, both the Mac's own and never carried.
+/// The system's faces looked at once, at start: the name's is Optima, else Avenir Next, both the Mac's own and never carried. Each is asked for by its family's name (`sys::has_font_family`): listing every installed family took 144 ms of every launch. Where the system cannot be asked so, the families are listed.
 pub fn find_faces(cx: &mut App) {
-    let names = cx.text_system().all_font_names();
-    let wordmark = ["Optima", "Avenir Next"].into_iter().find(|f| names.iter().any(|n| n == f)).unwrap_or(".SystemUIFont").into();
+    let mut listed: Option<Vec<String>> = None;
+    let mut has = |face: &str| crate::sys::has_font_family(face).unwrap_or_else(|| listed.get_or_insert_with(|| cx.text_system().all_font_names()).iter().any(|n| n == face));
+    let wordmark = ["Optima", "Avenir Next"].into_iter().find(|f| has(f)).unwrap_or(".SystemUIFont").into();
     cx.set_global(Faces { wordmark });
 }
 
