@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.5
+
+1. **Nothing moves when you press.** Checking for updates answers beside the Updates row's name and the words fade after a few seconds, and a refused Open at login passes the same way while the switch goes back off.
+2. **One folder for the studio's apps.** Tabflip keeps its settings in `~/.alkaline/tabflip`, beside the studio's other apps, and moves your settings there by itself at its first launch.
+3. **A quicker launch.** Tabflip reaches the menu bar sooner after it opens.
+
 ## v0.2.4
 
 Tabflip, with a capital T, in sapphire, with a new icon, an About like the studio's other apps, and quicker.
