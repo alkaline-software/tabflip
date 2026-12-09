@@ -15,6 +15,7 @@ use tabflip_core::switcher::{Effect, Switcher};
 use tabflip_core::update;
 
 use crate::panel::Panel;
+use crate::settings::Said;
 use crate::sys::{self, tap::Key, windows::Window as Win};
 
 /// One row of the list.
@@ -69,9 +70,9 @@ pub struct UpdateView {
     /// Bytes fetched and the total when known; None once installing.
     pub progress: Option<(u64, Option<u64>)>,
     pub install_error: String,
-    /// When the note beside Updates was first drawn, for the time it
-    /// stands (`settings::NOTE_FOR`); none again at each new thing to say.
-    pub said: std::cell::Cell<Option<std::time::Instant>>,
+    /// Where the note beside Updates is in its time
+    /// (`settings::at_draw`); `New` again at each new thing to say.
+    pub said: std::cell::Cell<Said>,
 }
 
 /// What the update thread says as it goes.
@@ -567,7 +568,7 @@ impl Controller {
         }
         self.update.checking = true;
         self.update.answered = false;
-        self.update.said.set(None);
+        self.update.said.set(Said::New);
         cx.notify();
         let task = cx.background_executor().spawn(async { update::latest() });
         cx.spawn(async move |this, cx| {
@@ -587,7 +588,7 @@ impl Controller {
                         c.update.failed = true;
                     }
                 }
-                c.update.said.set(None);
+                c.update.said.set(Said::New);
                 cx.notify();
             });
         })
@@ -604,7 +605,7 @@ impl Controller {
         self.update.installing = true;
         self.update.install_error.clear();
         self.update.progress = Some((0, None));
-        self.update.said.set(None);
+        self.update.said.set(Said::New);
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
             let progress = |done: u64, total: Option<u64>| {
@@ -650,7 +651,7 @@ impl Controller {
         }
         // What the note beside Updates says changed: it stands its time
         // again from when it is drawn.
-        self.update.said.set(None);
+        self.update.said.set(Said::New);
         cx.notify();
     }
 

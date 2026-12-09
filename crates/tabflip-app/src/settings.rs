@@ -72,10 +72,10 @@ pub struct Settings {
     controller: Entity<Controller>,
     focus: FocusHandle,
     login: bool,
-    /// Why the system refused the last turn of Launch at login, and when
-    /// that was first drawn beside the row's name (`passing`).
+    /// Why the system refused the last turn of Launch at login, and where
+    /// that is in its time beside the row's name (`at_draw`).
     login_error: Option<SharedString>,
-    login_said: Cell<Option<Instant>>,
+    login_said: Cell<Said>,
     /// A highlight color of one's own, typed as hex.
     hex: Entity<InputState>,
     hex_error: bool,
@@ -131,7 +131,7 @@ impl Settings {
             focus: cx.focus_handle(),
             login: sys::launches_at_login(),
             login_error: None,
-            login_said: Cell::new(None),
+            login_said: Cell::new(Said::New),
             hex,
             hex_error: false,
             scroll: ScrollHandle::new(),
@@ -182,19 +182,19 @@ pub fn go(step: &str, cx: &mut App) {
         "unreachable" => controller::get(cx).update(cx, |c, cx| {
             c.update.answered = true;
             c.update.failed = true;
-            c.update.said.set(None);
+            c.update.said.set(Said::New);
             cx.notify();
         }),
         "newer" => controller::get(cx).update(cx, |c, cx| {
             c.update.available = Some("9.9.9".into());
-            c.update.said.set(None);
+            c.update.said.set(Said::New);
             cx.notify();
         }),
         "downloading" => controller::get(cx).update(cx, |c, cx| {
             c.update.available = Some("9.9.9".into());
             c.update.installing = true;
             c.update.progress = Some((4_200_000, Some(7_000_000)));
-            c.update.said.set(None);
+            c.update.said.set(Said::New);
             cx.notify();
         }),
         s if s.starts_with("language:") => controller::get(cx).update(cx, |c, cx| c.set_language(&s["language:".len()..], cx)),
@@ -480,13 +480,13 @@ impl Settings {
 
         // A refusal stands beside the name for its time, in room the row
         // has in every state; the switch says what the system kept.
-        let login_note = self.login_error.clone().and_then(|e| self.passing("login-said", first_drawn(&self.login_said), noted(e, Some(theme.danger)), cx));
+        let login_note = self.login_error.clone().and_then(|e| Some(self.passing("login-said", at_draw(&self.login_said)?, noted(e, Some(theme.danger)), cx)));
         let login = self.switch("login", self.login, Rc::new(|this, on, cx| {
             match sys::set_launch_at_login(on) {
                 Ok(()) => this.login_error = None,
                 Err(e) => this.login_error = Some(e.into()),
             }
-            this.login_said.set(None);
+            this.login_said.set(Said::New);
             this.login = sys::launches_at_login();
             cx.notify();
         }), cx);
@@ -679,7 +679,7 @@ impl Settings {
             String::new()
         };
         let (checking, installing, available) = (u.checking, u.installing, u.available.clone());
-        let clock = (!installing && (!said.is_empty() || available.is_some())).then(|| first_drawn(&u.said));
+        let clock = (!installing && (!said.is_empty() || available.is_some())).then(|| at_draw(&u.said));
         // Beside the row's name: the words, or the new release's notes
         // when nothing else is said. Progress stays while it goes on;
         // anything else passes (`passing`).
@@ -703,7 +703,7 @@ impl Settings {
             })
         };
         let note = match clock {
-            Some(clock) => note.and_then(|n| self.passing("update-said", clock, n, cx)),
+            Some(at) => note.and_then(|n| Some(self.passing("update-said", at?, n, cx))),
             None => note,
         };
         let button = match (available, installing) {
@@ -725,28 +725,21 @@ impl Settings {
         vec![group(None, vec![title], &theme), pills, updates]
     }
 
-    /// A note beside a row's name, for its time: it stands `NOTE_FOR` from
-    /// when it is first drawn (`said`, none again at each new thing to
-    /// say; `first_drawn`), fading in and out over `NOTE_FADE`, and is
-    /// gone after. A frame is asked for at each end, since nothing else
-    /// moves.
-    fn passing(&self, id: &'static str, (since, fresh): (Instant, bool), note: AnyElement, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if fresh {
-            for wait in [NOTE_FOR, NOTE_FOR + NOTE_FADE] {
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(wait).await;
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                })
-                .detach();
-            }
+    /// A note beside a row's name at this draw (`at_draw`): fading in or
+    /// out over `NOTE_FADE`. A frame is asked for when the stand or the
+    /// fade this draw started ends, since nothing else moves then.
+    fn passing(&self, id: &'static str, (out, wake): (bool, Option<Duration>), note: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(wait) = wake {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
         }
-        let shown = since.elapsed();
-        if shown >= NOTE_FOR + NOTE_FADE {
-            None
-        } else if shown >= NOTE_FOR {
-            Some(div().child(note).with_animation(ElementId::Name(format!("{id}-out").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(1. - t)).into_any_element())
+        if out {
+            div().child(note).with_animation(ElementId::Name(format!("{id}-out").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(1. - t)).into_any_element()
         } else {
-            Some(div().child(note).with_animation(ElementId::Name(format!("{id}-in").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element())
+            div().child(note).with_animation(ElementId::Name(format!("{id}-in").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element()
         }
     }
 
@@ -1127,17 +1120,40 @@ fn line(title: &'static str, detail: Option<AnyElement>, control: AnyElement, th
         .into_any_element()
 }
 
-/// When a note was first drawn, set to now at its first draw, and whether
-/// that draw is this one (`Settings::passing`).
-fn first_drawn(said: &Cell<Option<Instant>>) -> (Instant, bool) {
-    match said.get() {
-        Some(at) => (at, false),
-        None => {
-            let now = Instant::now();
-            said.set(Some(now));
-            (now, true)
+/// Where a note a press left is in its time (`at_draw`): not drawn yet,
+/// drawn since an instant, or fading out since one. `New` again at each
+/// new thing to say.
+#[derive(Clone, Copy, Default)]
+pub(crate) enum Said {
+    #[default]
+    New,
+    Since(Instant),
+    Going(Instant),
+}
+
+/// Where a note is at this draw, moved on (`Said`): it fades in as it is
+/// first drawn, stands `NOTE_FOR`, then fades out over `NOTE_FADE` from
+/// the first frame after that; none once it has gone. With it, whether
+/// it is fading out, and, at a draw that starts the stand or the fade,
+/// the wait after which to draw again (`Settings::passing`). The fade out is timed
+/// from the frame that starts it: the system wakes a timer of six
+/// seconds up to a tenth of its wait late, to gather wakeups, and a fade
+/// timed from the note's first drawing was cut to a frame or two.
+fn at_draw(said: &Cell<Said>) -> Option<(bool, Option<Duration>)> {
+    let now = Instant::now();
+    Some(match said.get() {
+        Said::New => {
+            said.set(Said::Since(now));
+            (false, Some(NOTE_FOR))
         }
-    }
+        Said::Since(t) if now.duration_since(t) < NOTE_FOR => (false, None),
+        Said::Since(_) => {
+            said.set(Said::Going(now));
+            (true, Some(NOTE_FADE))
+        }
+        Said::Going(t) if now.duration_since(t) < NOTE_FADE => (true, None),
+        Said::Going(_) => return None,
+    })
 }
 
 /// A row whose name has a passing note beside it, on the name's own line,

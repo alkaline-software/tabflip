@@ -238,7 +238,7 @@ The list is shorter than a menu on purpose: it is under a held key, and a hand t
 - **A choice that moves** (Size): one plate slides from the old to the new, placed from where each segment was drawn last (`seg_bounds`), never measured on the first draw, where the chosen segment paints its own plate so nothing flashes.
 - **A switch**: the knob slides as the track fills with the accent.
 - **Something small that is there or is not** (a dot on the rail, Allowed in place of Allow) is asked at every draw (`presence`), which plays a change and not the first sight.
-- **A note beside a row's name** fades in where it stands and, after its six seconds, fades out there (`passing`). Its clock starts at its first draw and starts again at each new thing to say, so a note said while Settings were closed stands its whole time when they open.
+- **A note beside a row's name** fades in where it stands and, after its six seconds, fades out there (`passing`). The fade out runs its whole 400 ms from the frame that starts it, since the system wakes a timer up to a tenth of its wait late to gather wakeups. Its clock starts at its first draw and starts again at each new thing to say, so a note said while Settings were closed stands its whole time when they open.
 - **Each page's content fades in** when it arrives, keyed on the page; a section's name fades with its page; the window changing its language fades into the new one.
 
 ### Frames
