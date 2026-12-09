@@ -8,7 +8,8 @@ About `crates/tabflip-core/` (`shortcut.rs`, `label.rs`, `order.rs`, `switcher.r
 - **The list never waits for a look, and a pick always does.** A round lists the windows last looked at at once, those still on screen or put away (`Switcher::remembered`), and replaces them when its own look comes back from the background executor (`Switcher::listed`). An app slow to answer never keeps the list from showing. A pick made before the round's own look is in waits for it: a window opened since the last look is missing from the remembered ones, and a quick press would go to the wrong window.
 - **The windows are looked at only when a round begins.** A look asks every app for its windows, and each app must answer, so it is not taken at every app switch. A round's own look takes 3 to 35 ms, in before the list is due (120 ms) and before a quick press is let go (about 80 ms).
 - **The window selected stays selected** when a fresh look replaces the rows (`Switcher::keep`).
-- **Settings are read at launch and written on each change** (`Config::save`); a field that does not parse falls back to its default, never the whole file. `TABFLIP_HOME` moves the folder, for tests and probes.
+- **Settings are read at launch and written on each change** (`Config::save`); a field that does not parse falls back to its default, never the whole file. The folder is `~/.alkaline/tabflip`, the studio's folder with one for each of its apps; `TABFLIP_HOME` moves it, for tests and probes.
+- **The folder from before, `~/Library/Application Support/tabflip`, is moved to `~/.alkaline/tabflip` whole at the first launch** (`config::settle`): a rename, never a copy, and only while the new folder is not there. A move that fails leaves the folder where it was and Tabflip uses it there, so nothing goes missing. Nothing in the config names a path, and the login item is the system's (`SMAppService`), so nothing else points into the folder.
 
 ## A round
 

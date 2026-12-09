@@ -9,6 +9,7 @@ Tabflip is an Alkaline Software product and reads as one of the studio's because
 - **Calm.** One accent, sapphire (`theme::SAPPHIRE`), for what is on, in use, chosen, or the one thing a page is for. Nothing else competes with it. The list's accent is the person's choice of color, sapphire unless they choose another, and marks the selected window alone; Settings keep the sapphire whatever the list wears.
 - **Everything fits.** Every section of Settings shows all it has without scrolling. The page still scrolls, for a window dragged shorter or what is added later; a new row that would push a section past the window means the section is reworked, not left to scroll.
 - **Nothing jumps.** What appears, goes, opens, closes, grows, moves, fills or turns does so over a moment, with the pattern its neighbors use (Motion). A section's name fades with its page. A jump is a bug.
+- **A press moves nothing.** A press on a button, a switch or a choice changes what is in its own place and nothing else: no row, card or page grows, shrinks or moves, by any amount. What a press has to say goes into room that is there in every state: the control's own words ("Checking…" on its button), a line that is under its row in every state (the shortcut's), or the empty room beside a row's name on the name's own line (`line_noted`). Such a note goes after a while, fading where it stands: Updates' "Up to date." and its link to the release's notes, and the system's refusal beside Launch at login, stand beside the name for six seconds (`NOTE_FOR`). A note of something still going on, a download's progress, stays while it goes on. A line that came under a row's name after a press grew the row and moved the card under it.
 - **No pause at the end of a motion.** It runs into its place and stops, with no crawl or second step in its last frames.
 - **Nothing slow is asked while a frame is built** (Motion, Frames).
 - **Words are few.** A row's name says what it is. A line under it is there only where the name does not say it all, in a few plain words, and never repeats what the control shows.
@@ -164,6 +165,7 @@ Settings, Tabflip's only window, laid out as the Mac's own settings are: a rail 
 | A group's name | 12 semibold in the muted ink, 6 over its card, in line with the rows' names |
 | A card | rounded 12, a hairline edge in the border's color, the card's ground; rows parted by the same hairline |
 | A row | at least 46 tall, 14 in at either side, 8 above and below; its name 13; its line 11.5 on 15 in the muted ink; its control at the right |
+| A note beside a row's name | 11.5 in the muted ink, 10 after the name, on the name's baseline, cut to the room there with its whole words in a tooltip (`line_noted`) |
 | A control | 28 tall, its text 12.5; the widest 264 (`CONTROL_W`): the shortcut's field of 168 and Reset filling the rest, the size's choice, the highlight's swatches, the preview |
 | A switch | 36 by 20, its knob 16; the track the switch color off and the accent on, both over a moment |
 | The language's list | 136 wide, at the right of General's title |
@@ -176,7 +178,7 @@ Settings, Tabflip's only window, laid out as the Mac's own settings are: a rail 
 
 - **General** is three groups. Switcher: Shortcut, the keys on their caps in a field, Reset beside it, and a line under the row that says what the shortcut does, or what is wrong with the one pressed. App: Launch at login, Show in menu bar, Swap clicks. Permissions: Accessibility, which says whether it is given and the one thing to do when it is not: Allow (the system's own question, once an app's life), or Open Settings after that.
 - **Customize** is one group, The list: Size (Small, Medium, Large on a segmented control), Accent (the eight swatches), Your own color (a field for a hex code, marked when it is not a color), and Preview, a row as the list draws it at the chosen size and color.
-- **About** is the same in every product of the studio. A card holds the title card, set as a film's first one is: "Alkaline Software presents" at 14 points, the studio a link; the app's icon at 88; its name at 42 in the name's face and the accent; the version at 12.5 in the muted ink. Under the card, pills to the source (GitHub) and the release's notes; Tabflip has no site of its own, so there is no pill to one. Then, a little further down, the updates: a card of two rows, Updates (what a check found, and the one button that is Check for updates until a check finds something and Update to x after, saying how far the download is as it goes, with the release's notes under it then) and Check automatically, with no line under it. Nothing is fetched or installed without the press. The studio is the only name About gives.
+- **About** is the same in every product of the studio. A card holds the title card, set as a film's first one is: "Alkaline Software presents" at 14 points, the studio a link; the app's icon at 88; its name at 42 in the name's face and the accent; the version at 12.5 in the muted ink. Under the card, pills to the source (GitHub) and the release's notes; Tabflip has no site of its own, so there is no pill to one. Then, a little further down, the updates: a card of two rows, Updates and Check automatically, with no line under either. Updates has one button, 190 wide in every state (`UPDATE_W`): Check for updates; Checking…, pale and with no press, while a check runs; Update to x, primary, once a newer version waits; Updating…, with no press, while it downloads and installs. Beside the name stands what a check found ("Up to date." after a check the button asked for, "Could not reach GitHub." when one failed), "The update did not go through" with the reason, or, when a newer version waits and nothing else is said, a link to its release's notes; each goes after six seconds. While the update downloads and installs, its progress stands there until it is done. Nothing is fetched or installed without the press. The studio is the only name About gives.
 
 ### Controls
 
@@ -215,6 +217,7 @@ Every motion, in the window and in the list, is a gpui animation (`with_animatio
 | A list over the window coming in, rising 6 points | 140 (`MENU_IN`) |
 | A list over the window going out | 110 (`MENU_OUT`) |
 | A switch turning; something small that is there or is not | 200 (`TURN`) |
+| A note beside a row's name coming and going; it stands 6 s (`NOTE_FOR`) | 400 (`NOTE_FADE`) |
 | A segmented control's plate | 220 |
 | A page's content and the section's name fading in, rising 8 points | 240 (`page_in`) |
 | The window fading into a new language | 260 |
@@ -225,7 +228,7 @@ The list is shorter than a menu on purpose: it is under a held key, and a hand t
 
 - **The first sight plays nothing.** The window's first draw, a switch drawn for the first time: nothing moves. A change is played once, keyed on what changed (the number of the turn, the new choice of a segmented control, the serial of each opening of a list), so a control drawn again later does not play its change over.
 - **Going is drawn from what it last showed.** The list is kept for the moment of its going and drawn once more, fading; a dropped-down list is kept and drawn once more, taking no click meanwhile.
-- **The room moves with the thing.** A row's line that comes or goes is inside what opens, so the row grows and does not jump.
+- **The room is there before the thing.** What a press makes appear takes room the row has in every state, beside its name or in its line, so nothing grows to make room for it (A press moves nothing).
 
 ### The patterns
 
@@ -235,6 +238,7 @@ The list is shorter than a menu on purpose: it is under a held key, and a hand t
 - **A choice that moves** (Size): one plate slides from the old to the new, placed from where each segment was drawn last (`seg_bounds`), never measured on the first draw, where the chosen segment paints its own plate so nothing flashes.
 - **A switch**: the knob slides as the track fills with the accent.
 - **Something small that is there or is not** (a dot on the rail, Allowed in place of Allow) is asked at every draw (`presence`), which plays a change and not the first sight.
+- **A note beside a row's name** fades in where it stands and, after its six seconds, fades out there (`passing`). Its clock starts at its first draw and starts again at each new thing to say, so a note said while Settings were closed stands its whole time when they open.
 - **Each page's content fades in** when it arrives, keyed on the page; a section's name fades with its page; the window changing its language fades into the new one.
 
 ### Frames

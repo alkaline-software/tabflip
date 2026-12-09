@@ -69,6 +69,9 @@ pub struct UpdateView {
     /// Bytes fetched and the total when known; None once installing.
     pub progress: Option<(u64, Option<u64>)>,
     pub install_error: String,
+    /// When the note beside Updates was first drawn, for the time it
+    /// stands (`settings::NOTE_FOR`); none again at each new thing to say.
+    pub said: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 /// What the update thread says as it goes.
@@ -564,6 +567,7 @@ impl Controller {
         }
         self.update.checking = true;
         self.update.answered = false;
+        self.update.said.set(None);
         cx.notify();
         let task = cx.background_executor().spawn(async { update::latest() });
         cx.spawn(async move |this, cx| {
@@ -583,6 +587,7 @@ impl Controller {
                         c.update.failed = true;
                     }
                 }
+                c.update.said.set(None);
                 cx.notify();
             });
         })
@@ -599,6 +604,7 @@ impl Controller {
         self.update.installing = true;
         self.update.install_error.clear();
         self.update.progress = Some((0, None));
+        self.update.said.set(None);
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
             let progress = |done: u64, total: Option<u64>| {
@@ -642,6 +648,9 @@ impl Controller {
                 self.update.install_error = e;
             }
         }
+        // What the note beside Updates says changed: it stands its time
+        // again from when it is drawn.
+        self.update.said.set(None);
         cx.notify();
     }
 

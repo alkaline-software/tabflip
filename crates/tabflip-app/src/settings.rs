@@ -12,7 +12,7 @@
 //! while Accessibility is missing. Tabflip is in the Dock exactly while
 //! the window is open (`sys::in_dock`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -63,12 +63,19 @@ const UPDATE_W: Pixels = px(190.);
 /// The language's list at General's top right.
 const LANGUAGE_W: Pixels = px(136.);
 const CARD_R: Pixels = px(12.);
+/// How long a note beside a row's name stands before it goes, and how
+/// long it takes to come and go (`line_noted`, `passing`).
+const NOTE_FOR: Duration = Duration::from_secs(6);
+const NOTE_FADE: Duration = Duration::from_millis(400);
 
 pub struct Settings {
     controller: Entity<Controller>,
     focus: FocusHandle,
     login: bool,
+    /// Why the system refused the last turn of Launch at login, and when
+    /// that was first drawn beside the row's name (`passing`).
     login_error: Option<SharedString>,
+    login_said: Cell<Option<Instant>>,
     /// A highlight color of one's own, typed as hex.
     hex: Entity<InputState>,
     hex_error: bool,
@@ -124,6 +131,7 @@ impl Settings {
             focus: cx.focus_handle(),
             login: sys::launches_at_login(),
             login_error: None,
+            login_said: Cell::new(None),
             hex,
             hex_error: false,
             scroll: ScrollHandle::new(),
@@ -149,8 +157,10 @@ impl Global for Open {}
 /// the language as a press on the list does, `section:<key>` another
 /// section, `dark` and `light` the appearance, `untrusted` the
 /// permission drawn as not given (and `asked`, as after one Allow),
-/// `record` the shortcut's field waiting for keys, `newer` a newer
-/// version found, `downloading` its download under way.
+/// `record` the shortcut's field waiting for keys, `check` a check for
+/// updates as the button asks for one, `unreachable` a check that could
+/// not reach GitHub, `newer` a newer version found, `downloading` its
+/// download under way.
 pub fn go(step: &str, cx: &mut App) {
     let Some(Open(handle, settings)) = cx.try_global::<Open>().map(|o| Open(o.0, o.1.clone())) else { return };
     match step {
@@ -168,14 +178,23 @@ pub fn go(step: &str, cx: &mut App) {
             c.recording = true;
             cx.notify();
         }),
+        "check" => controller::get(cx).update(cx, |c, cx| c.check_updates(false, cx)),
+        "unreachable" => controller::get(cx).update(cx, |c, cx| {
+            c.update.answered = true;
+            c.update.failed = true;
+            c.update.said.set(None);
+            cx.notify();
+        }),
         "newer" => controller::get(cx).update(cx, |c, cx| {
             c.update.available = Some("9.9.9".into());
+            c.update.said.set(None);
             cx.notify();
         }),
         "downloading" => controller::get(cx).update(cx, |c, cx| {
             c.update.available = Some("9.9.9".into());
             c.update.installing = true;
             c.update.progress = Some((4_200_000, Some(7_000_000)));
+            c.update.said.set(None);
             cx.notify();
         }),
         s if s.starts_with("language:") => controller::get(cx).update(cx, |c, cx| c.set_language(&s["language:".len()..], cx)),
@@ -459,12 +478,15 @@ impl Settings {
         let shortcut_control = h_flex().w(CONTROL_W).gap(px(8.)).child(field).child(reset).into_any_element();
         let shortcut_note = div().when(wrong, |d| d.text_color(theme.danger)).child(note).into_any_element();
 
-        let login_note = self.login_error.clone().map(|e| div().text_color(theme.danger).child(e).into_any_element());
+        // A refusal stands beside the name for its time, in room the row
+        // has in every state; the switch says what the system kept.
+        let login_note = self.login_error.clone().and_then(|e| self.passing("login-said", first_drawn(&self.login_said), noted(e, Some(theme.danger)), cx));
         let login = self.switch("login", self.login, Rc::new(|this, on, cx| {
             match sys::set_launch_at_login(on) {
                 Ok(()) => this.login_error = None,
                 Err(e) => this.login_error = Some(e.into()),
             }
+            this.login_said.set(None);
             this.login = sys::launches_at_login();
             cx.notify();
         }), cx);
@@ -493,7 +515,7 @@ impl Settings {
             group(
                 Some(t("App")),
                 vec![
-                    line(t("Launch at login"), login_note, login, &theme),
+                    line_noted(t("Launch at login"), login_note, login, &theme),
                     line(t("Show in menu bar"), Some(div().child(t("When hidden, open Tabflip again to come back here.")).into_any_element()), menu_bar, &theme),
                     line(t("Swap clicks"), Some(div().child(t("The menu on a left click, Settings on a right one.")).into_any_element()), swap, &theme),
                 ],
@@ -637,6 +659,8 @@ impl Settings {
         let c = self.controller.read(cx);
         let auto_on = c.config.check_updates;
         let u = &c.update;
+        // What a check found, or how far an install is. The version is on
+        // the title card above, and a newer one on the button.
         let said: String = if u.installing {
             match u.progress {
                 Some((done, Some(total))) if total > 0 => tf("Downloading… {p}%", &[("p", &(done * 100 / total))]),
@@ -647,32 +671,41 @@ impl Settings {
             tf("The update did not go through: {e}", &[("e", &u.install_error)])
         } else if u.checking {
             String::new()
-        } else if u.available.is_some() {
-            t("A newer version is out.").into()
         } else if u.failed {
             t("Could not reach GitHub.").into()
-        } else if u.answered {
+        } else if u.answered && u.available.is_none() {
             t("Up to date.").into()
         } else {
             String::new()
         };
         let (checking, installing, available) = (u.checking, u.installing, u.available.clone());
-        let link = |id: &'static str, label: &'static str, url: String| {
-            let (ink, hover) = (theme.muted_foreground, theme.primary);
-            div()
-                .id(id)
-                .self_start()
-                .cursor_pointer()
-                .text_color(ink)
-                .text_decoration_1()
-                .text_decoration_color(ink.opacity(0.6))
-                .hover(move |s| s.text_color(hover).text_decoration_color(hover))
-                .on_click(move |_, _, _| sys::open_url(&url))
-                .child(label)
+        let clock = (!installing && (!said.is_empty() || available.is_some())).then(|| first_drawn(&u.said));
+        // Beside the row's name: the words, or the new release's notes
+        // when nothing else is said. Progress stays while it goes on;
+        // anything else passes (`passing`).
+        let note = if !said.is_empty() {
+            Some(noted(said.into(), None))
+        } else {
+            available.clone().map(|v| {
+                let url = update::release_page(&v);
+                let (ink, hover) = (theme.muted_foreground, theme.primary);
+                div()
+                    .id("update-notes")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(ink)
+                    .text_decoration_1()
+                    .text_decoration_color(ink.opacity(0.6))
+                    .hover(move |s| s.text_color(hover).text_decoration_color(hover))
+                    .on_click(move |_, _, _| sys::open_url(&url))
+                    .child(t("Release notes"))
+                    .into_any_element()
+            })
         };
-        let note = (!said.is_empty() || available.is_some()).then(|| {
-            v_flex().gap(px(1.)).when(!said.is_empty(), |d| d.child(div().child(said))).when_some(available.clone(), |d, v| d.child(link("update-notes", t("Release notes"), update::release_page(&v)))).into_any_element()
-        });
+        let note = match clock {
+            Some(clock) => note.and_then(|n| self.passing("update-said", clock, n, cx)),
+            None => note,
+        };
         let button = match (available, installing) {
             (Some(v), false) => pill("update-now", "icons/download.svg", tf("Update to {v}", &[("v", &v)]), Press::Primary, false, &theme).w(UPDATE_W).on_click(cx.listener(|this, _, window, cx| {
                 swallow_click(window, cx);
@@ -688,8 +721,33 @@ impl Settings {
         }
         .into_any_element();
         let auto = self.switch("update-auto", auto_on, Rc::new(|this, on, cx| this.controller.update(cx, |c, cx| c.set_check_updates(on, cx))), cx);
-        let updates = div().w_full().pt(px(12.)).child(group(None, vec![line(t("Updates"), note, button, &theme), line(t("Check automatically"), None, auto, &theme)], &theme)).into_any_element();
+        let updates = div().w_full().pt(px(12.)).child(group(None, vec![line_noted(t("Updates"), note, button, &theme), line(t("Check automatically"), None, auto, &theme)], &theme)).into_any_element();
         vec![group(None, vec![title], &theme), pills, updates]
+    }
+
+    /// A note beside a row's name, for its time: it stands `NOTE_FOR` from
+    /// when it is first drawn (`said`, none again at each new thing to
+    /// say; `first_drawn`), fading in and out over `NOTE_FADE`, and is
+    /// gone after. A frame is asked for at each end, since nothing else
+    /// moves.
+    fn passing(&self, id: &'static str, (since, fresh): (Instant, bool), note: AnyElement, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if fresh {
+            for wait in [NOTE_FOR, NOTE_FOR + NOTE_FADE] {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
+        }
+        let shown = since.elapsed();
+        if shown >= NOTE_FOR + NOTE_FADE {
+            None
+        } else if shown >= NOTE_FOR {
+            Some(div().child(note).with_animation(ElementId::Name(format!("{id}-out").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(1. - t)).into_any_element())
+        } else {
+            Some(div().child(note).with_animation(ElementId::Name(format!("{id}-in").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element())
+        }
     }
 
     /// How something small stands at this draw, asked at every draw
@@ -1066,6 +1124,56 @@ fn line(title: &'static str, detail: Option<AnyElement>, control: AnyElement, th
         .items_center()
         .child(v_flex().flex_1().min_w_0().gap(px(1.)).child(div().text_size(px(13.)).child(title)).children(detail.map(|d| div().text_size(px(11.5)).line_height(px(15.)).text_color(theme.muted_foreground).child(d))))
         .child(div().flex_shrink_0().child(control))
+        .into_any_element()
+}
+
+/// When a note was first drawn, set to now at its first draw, and whether
+/// that draw is this one (`Settings::passing`).
+fn first_drawn(said: &Cell<Option<Instant>>) -> (Instant, bool) {
+    match said.get() {
+        Some(at) => (at, false),
+        None => {
+            let now = Instant::now();
+            said.set(Some(now));
+            (now, true)
+        }
+    }
+}
+
+/// A row whose name has a passing note beside it, on the name's own line,
+/// in room the row has in every state: the row is one height with the
+/// note or without it (`docs/design.md`, A press moves nothing).
+fn line_noted(title: &'static str, note: Option<AnyElement>, control: AnyElement, theme: &gpui_component::Theme) -> AnyElement {
+    h_flex()
+        .min_h(px(46.))
+        .px(px(14.))
+        .py(px(8.))
+        .gap(px(16.))
+        .items_center()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(10.))
+                .items_baseline()
+                .child(div().flex_shrink_0().text_size(px(13.)).child(title))
+                .children(note.map(|n| div().min_w_0().flex().text_size(px(11.5)).text_color(theme.muted_foreground).child(n))),
+        )
+        .child(div().flex_shrink_0().child(control))
+        .into_any_element()
+}
+
+/// A note's words on one line, in `ink` when it is not the muted one;
+/// cut, its whole words are in its tooltip.
+fn noted(words: SharedString, ink: Option<Hsla>) -> AnyElement {
+    let whole = words.clone();
+    div()
+        .id(SharedString::from(format!("noted-{words}")))
+        .min_w_0()
+        .truncate()
+        .when_some(ink, |d, ink| d.text_color(ink))
+        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+        .child(words)
         .into_any_element()
 }
 

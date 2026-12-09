@@ -28,7 +28,7 @@ TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=customize TABFLIP_GO="dark" TABFLIP
 | `TABFLIP_DEMO_LOOP` | a folder: the list shown and put away four times, as rounds are, two rows down each round, writing `demo0.png`… there |
 | `TABFLIP_FRAME_LOG` | each frame of the highlight's slide written to the dev log with its time |
 
-`TABFLIP_GO` steps: `dark`, `light`; `pick:language` (the language's list open); `language:<code>`; `section:<key>`; `untrusted` and `asked` (Accessibility not given, before and after one Allow); `record` (the shortcut's field waiting for keys); `newer` (a newer version found: About's dot and the Update button; nothing is fetched); `downloading` (its download under way).
+`TABFLIP_GO` steps: `dark`, `light`; `pick:language` (the language's list open); `language:<code>`; `section:<key>`; `untrusted` and `asked` (Accessibility not given, before and after one Allow); `record` (the shortcut's field waiting for keys); `check` (a check for updates, as the button asks for one, over the network); `unreachable` (a check that could not reach GitHub); `newer` (a newer version found: About's dot and the Update button; nothing is fetched); `downloading` (its download under way).
 
 A bug that shows only from the second round on (a resize gpui never heard of) shows in `TABFLIP_DEMO_LOOP` and not in `TABFLIP_SHOT`. With `TABFLIP_FRAME_LOG`, the frames of a slide are 16.7 ms apart on a 60 Hz display.
 

@@ -530,15 +530,6 @@
     "de": "Auf dem neuesten Stand.",
     "es": "Actualizado."
   },
-  "A newer version is out.": {
-    "zh-Hans": "有新版本。",
-    "zh-Hant": "有新版本。",
-    "ja": "新しいバージョンがあります。",
-    "ko": "새 버전이 있습니다.",
-    "fr": "Une nouvelle version est disponible.",
-    "de": "Eine neuere Version ist da.",
-    "es": "Hay una versión más reciente."
-  },
   "Could not reach GitHub.": {
     "zh-Hans": "无法连接 GitHub。",
     "zh-Hant": "無法連接 GitHub。",

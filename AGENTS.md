@@ -55,7 +55,7 @@ crates/tabflip-core/src/
   switcher.rs     the states a round goes through, and the effects asked of the app
   look.rs         the list's size and accent: presets, hex, text on it
   update.rs       the newest published release (GitHub's releases/latest redirect, via curl)
-  config.rs       ~/Library/Application Support/tabflip/config.json (TABFLIP_HOME overrides)
+  config.rs       ~/.alkaline/tabflip/config.json (TABFLIP_HOME overrides), moved there from ~/Library/Application Support/tabflip
 crates/tabflip-app/src/
   main.rs         start-up, the menus, the probes (TABFLIP_SHOT…), restoring ⌘Tab on exit
   controller.rs   keys in, core effects out, carried out on the Mac; the settings' changes
