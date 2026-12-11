@@ -67,7 +67,7 @@ It holds the commit to everything the tag will be held to: the version in `Cargo
 ```
 git push origin main
 gh run list --repo alkaline-software/tabflip --workflow rust --limit 1
-gh run watch <run-id> --repo alkaline-software/tabflip --exit-status
+gh run watch <run-id> --interval 60 --repo alkaline-software/tabflip --exit-status
 git tag -a vX.Y.Z -m "Tabflip vX.Y.Z"
 git push origin refs/tags/vX.Y.Z
 ```
@@ -78,7 +78,7 @@ The tag push starts `release.yml`. It takes about twenty minutes (the cold GPUI 
 
 ```
 gh run list --repo alkaline-software/tabflip --workflow release --limit 3
-gh run watch <run-id> --repo alkaline-software/tabflip --exit-status
+gh run watch <run-id> --interval 60 --repo alkaline-software/tabflip --exit-status
 ```
 
 ### 5. Build, sign and notarize the Mac images on the signer's Mac
@@ -163,6 +163,7 @@ The Mac images are built again from the new commit (step 5) and published again 
 Every failure met while cutting a release gets a line here once it is solved, with what would have caught it, and the steps above are changed so it is caught before the tag next time.
 
 - **A tag pushed with the tests still running** went red and was redone, images and all: step 4 waits for `rust.yml` before tagging.
+- **"API rate limit exceeded" from `gh`** (Emaki v0.7.0 and Kotoba v0.2.0, released together): GitHub allows an account 5,000 requests an hour, shared by every tool signed in to it (`gh`, each agent's session, GitHub Desktop), and `gh run watch` asks every 3 seconds unless told otherwise, several requests each time, so two releases watched at once spent the hour and publishing was refused until it reset. Step 4 watches once a minute (`--interval 60`); keep to one watcher a run, and a loop of your own that asks GitHub waits a minute between asks too. `gh api rate_limit` says what is left and does not count against it.
 - **One Mac package job fails right after "satisfies its Designated Requirement", with no message, while the other passes**: `hdiutil create` on the runner ("Resource busy"). `release-mac.sh` tries it five times and says why. If it still fails, re-run only that job, which keeps the tag and the images built on the signer's Mac: `gh run rerun <run-id> --failed --repo alkaline-software/tabflip`.
 - **`release-mac.sh` stops with "Finder ... AppleEvent timed out (-1712)"**: macOS asked whether the terminal may control Finder and nobody answered. Allow it (System Settings, Privacy & Security, Automation) and run the script again. Check the script's exit code and that both images are in `dist/`.
 - **"No Keychain password item found for profile: notarytool-profile"** while the profile is in place: the Mac's screen is locked. The notary profile is in a keychain that opens only while the screen is unlocked, and a Mac that locks when the display sleeps loses it, in an agent's session or anyone's, while builds and CI go on. Keep the display on (step 3) and notarize while the person is at the Mac; `release-check.sh` asks the notary service before anything is built.
