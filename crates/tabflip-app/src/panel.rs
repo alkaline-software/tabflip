@@ -57,7 +57,7 @@ pub struct Panel {
 
 pub fn open(controller: Entity<Controller>, cx: &mut App) -> Option<WindowHandle<Panel>> {
     let bounds = Bounds::new(point(px(0.), px(0.)), size(px(WIDTH + 2. * (MARGIN + EDGE)), px(ROW_H + 2. * (PAD + MARGIN + EDGE))));
-    cx.open_window(
+    cx.open_window_sync(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,

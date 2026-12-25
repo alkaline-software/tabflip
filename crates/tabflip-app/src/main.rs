@@ -214,7 +214,10 @@ fn main() {
             return;
         }
 
-        controller.update(cx, |c, cx| c.listen(cx));
+        controller.update(cx, |c, cx| {
+            c.listen(cx);
+            c.watch_trust(cx);
+        });
         // A newer release looked for once a day, while that is on.
         let c = controller.clone();
         cx.spawn(async move |cx| loop {
@@ -224,23 +227,8 @@ fn main() {
         .detach();
         if !controller.read(cx).listening {
             // Settings, on the section where Accessibility is given: Allow
-            // there asks the system's own question, and the list is
-            // watched for the answer.
+            // there asks the system's own question.
             settings::show(Some("general"), cx);
-            let mut changes = sys::trust_changes();
-            let c = controller.clone();
-            cx.spawn(async move |cx| {
-                use futures::StreamExt as _;
-                while changes.next().await.is_some() {
-                    if c.update(cx, |c, cx| {
-                        c.listen_soon(cx);
-                        c.listening
-                    }) {
-                        return;
-                    }
-                }
-            })
-            .detach();
         }
     });
 }

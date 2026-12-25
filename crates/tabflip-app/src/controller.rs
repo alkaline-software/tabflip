@@ -164,6 +164,47 @@ impl Controller {
         .detach();
     }
 
+    /// Whether keys are still seen, asked as Accessibility's list changes.
+    /// Taken away while the app runs, the tap hears nothing more, and the
+    /// system's ⌘Tab, which was off for it, goes on again at once: without
+    /// this the Mac had neither. Settings say what is missing, and a grant
+    /// given back is taken up as the first is.
+    fn still_listening(&mut self, cx: &mut Context<Self>) {
+        if !self.listening || sys::tap::revive() {
+            return;
+        }
+        sys::log(format_args!("listen: the key tap is off, Accessibility was taken away"));
+        sys::tap::end();
+        self.listening = false;
+        sys::private::set_system_switcher(true);
+        self.system_switcher_stuck = false;
+        let gone = self.switcher.cancel();
+        self.effect(gone, cx);
+        cx.notify();
+    }
+
+    /// Accessibility's list watched for the app's life. The notice comes
+    /// before the change is written, so it is asked again over a few seconds.
+    pub fn watch_trust(&mut self, cx: &mut Context<Self>) {
+        let mut changes = sys::trust_changes();
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while changes.next().await.is_some() {
+                for wait in [0, 250, 750, 1000, 2000] {
+                    cx.background_executor().timer(Duration::from_millis(wait)).await;
+                    let asked = this.update(cx, |c, cx| {
+                        c.still_listening(cx);
+                        c.listen(cx);
+                    });
+                    if asked.is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
     /// The system's ⌘Tab off while it is the shortcut, on otherwise.
     pub fn apply_shortcut(&mut self) {
         let s = self.config.shortcut();

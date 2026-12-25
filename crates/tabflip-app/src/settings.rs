@@ -226,7 +226,7 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
     let bounds = Bounds::centered(None, size(WINDOW_W, WINDOW_H), cx);
     let made: Rc<RefCell<Option<Entity<Settings>>>> = Rc::default();
     let keep = made.clone();
-    let opened = cx.open_window(
+    let opened = cx.open_window_sync(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions { title: Some("Tabflip".into()), appears_transparent: true, traffic_light_position: Some(point(px(17.), px(19.))) }),
@@ -583,7 +583,7 @@ impl Settings {
             .gap(px(8.))
             .items_center()
             .rounded(px(8.))
-            .bg(theme.muted)
+            .bg(gpui_component::input::ground(&theme))
             .border_1()
             .border_color(if self.hex_error { theme.danger } else if own { theme.primary } else { gpui::transparent_black() })
             .text_size(px(12.5))

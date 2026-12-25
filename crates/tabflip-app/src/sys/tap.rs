@@ -33,6 +33,7 @@ type TapCallback = extern "C" fn(proxy: Ref, kind: u32, event: Ref, info: Ref) -
 extern "C" {
     fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, callback: TapCallback, info: Ref) -> Ref;
     fn CGEventTapEnable(tap: Ref, enable: bool);
+    fn CGEventTapIsEnabled(tap: Ref) -> bool;
     fn CGEventGetFlags(event: Ref) -> u64;
     fn CGEventGetIntegerValueField(event: Ref, field: u32) -> i64;
 }
@@ -42,6 +43,8 @@ extern "C" {
     fn CFRunLoopGetCurrent() -> Ref;
     fn CFRunLoopAddSource(rl: Ref, source: Ref, mode: Ref);
     fn CFRunLoopRun();
+    fn CFMachPortInvalidate(port: Ref);
+    fn CFMachPortIsValid(port: Ref) -> bool;
     fn CFRelease(r: Ref);
     static kCFRunLoopCommonModes: Ref;
 }
@@ -150,6 +153,31 @@ extern "C" fn seen(_proxy: Ref, kind: u32, event: Ref, info: Ref) -> Ref {
         // front would see a release with no press.
         KEY_UP if open || RECORDING.load(Ordering::Relaxed) => std::ptr::null_mut(),
         _ => event,
+    }
+}
+
+/// The tap switched on again where there is one: whether keys are seen. Off
+/// and not to be switched on, Accessibility was taken away.
+pub fn revive() -> bool {
+    let port = PORT.load(Ordering::Relaxed);
+    !port.is_null()
+        && unsafe { CFMachPortIsValid(port) }
+        && unsafe {
+            CGEventTapEnable(port, true);
+            CGEventTapIsEnabled(port)
+        }
+}
+
+/// The tap of a grant since taken away let go of, so a new one can be made.
+/// Its thread ends with it.
+pub fn end() {
+    let port = PORT.swap(std::ptr::null_mut(), Ordering::Relaxed);
+    OPEN.store(false, Ordering::Relaxed);
+    if !port.is_null() {
+        unsafe {
+            CGEventTapEnable(port, false);
+            CFMachPortInvalidate(port);
+        }
     }
 }
 
