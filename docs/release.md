@@ -50,6 +50,8 @@ The release workflow refuses a tag whose number disagrees with `Cargo.toml`.
 
 Add `## vX.Y.Z` to `CHANGELOG.md`, newest first, written for the person installing the app: what changed for them, not which files moved. A numbered list, a topic in bold and then one sentence, small fixes gathered under **Fixes**, ten items at most. The workflow refuses a tag with no section, and `scripts/release-notes.sh X.Y.Z` prints what the release page will show.
 
+When a dependency, a face or a set of icons came or went since the last release, `Rscript scripts/licenses.R` writes the notices again (`crates/tabflip-app/assets/licenses.txt`); step 3 stops where they are behind.
+
 ### 3. Keep the display on, and check it before the tag
 
 Commit the bump and the changelog, keep the Mac's display on until step 5 is done, then:

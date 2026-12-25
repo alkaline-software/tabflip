@@ -293,6 +293,13 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Open a file in the app the system gives it to.
+pub fn open_path(path: &std::path::Path) {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSString, NSURL};
+    NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy())));
+}
+
 /// A picture of one of the app's own windows, written to `path` as a PNG,
 /// for looking at the panel from a script (`TABFLIP_SHOT`). A process may
 /// capture its own windows without Screen Recording access.

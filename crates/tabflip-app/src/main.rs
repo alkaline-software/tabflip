@@ -8,6 +8,7 @@
 mod assets;
 mod controller;
 mod i18n;
+mod licenses;
 mod panel;
 mod settings;
 mod sys;

@@ -14,6 +14,7 @@ pub struct Assets;
 
 const OWN: &[(&str, &[u8])] = &[
     ("icon/app-large.png", include_bytes!("../assets/icon/icon-512.png")),
+    ("icons/book-open.svg", include_bytes!("../assets/icons/book-open.svg")),
     ("icons/check.svg", include_bytes!("../assets/icons/check.svg")),
     ("icons/chevron-up.svg", include_bytes!("../assets/icons/chevron-up.svg")),
     ("icons/chevrons-up-down.svg", include_bytes!("../assets/icons/chevrons-up-down.svg")),
