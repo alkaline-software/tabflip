@@ -27,7 +27,7 @@
 const FPS = 30, LENGTH = 12;   // seconds, looped
 const W = 1920, H = 1008;
 const PAPER = '#F3F1EA', SHEET = '#F8F6F0', INK = '#1F1E1D', MUTED = '#77746B', LINE = '#8E8A80';
-const SAPPHIRE = '#2A69B4';
+const ORCHID = '#845293';
 const SLATE = '#4489AE', SAGE = '#578F63', OCHRE = '#9E793D';
 const SERIF = '"Source Serif 4", "Source Serif Pro", Georgia, serif';
 const MONO = '"JetBrains Mono", Menlo, monospace';
@@ -154,7 +154,7 @@ function words(text, x, y, font, color, align = 'left') {
 function header() {
   if (icon.complete && icon.naturalWidth) ctx.drawImage(icon, 78, 66, 84, 84);
   words('Tabflip', 182, 128, `400 54px ${SERIF}`, INK);
-  words('for macOS', W - 86, 120, `400 30px ${MONO}`, SAPPHIRE, 'right');
+  words('for macOS', W - 86, 120, `400 30px ${MONO}`, ORCHID, 'right');
   words('Switch between windows, not apps', 82, 262, `600 84px ${SERIF}`, INK);
 }
 
@@ -169,8 +169,8 @@ function screen(t) {
   for (const len of [30, 26, 34, 40]) { hair(x, S.y + S.bar / 2, x + len, S.y + S.bar / 2, hex(LINE, 0.7), 2); x += len + 22; }
   ctx.restore();
   hair(S.x + S.w - 112, S.y + S.bar / 2, S.x + S.w - 30, S.y + S.bar / 2, hex(LINE, 0.7), 2);
-  rr(S.x + S.w - 150, S.y + 10, 20, 16, 4); ctx.strokeStyle = SAPPHIRE; ctx.lineWidth = 1.6; ctx.stroke();
-  hair(S.x + S.w - 145, S.y + 15, S.x + S.w - 135, S.y + 15, SAPPHIRE, 1.6); hair(S.x + S.w - 145, S.y + 21, S.x + S.w - 135, S.y + 21, SAPPHIRE, 1.6);
+  rr(S.x + S.w - 150, S.y + 10, 20, 16, 4); ctx.strokeStyle = ORCHID; ctx.lineWidth = 1.6; ctx.stroke();
+  hair(S.x + S.w - 145, S.y + 15, S.x + S.w - 135, S.y + 15, ORCHID, 1.6); hair(S.x + S.w - 145, S.y + 21, S.x + S.w - 135, S.y + 21, ORCHID, 1.6);
 }
 
 // A window as the site sketches one: a pale wash of its color, an edge of
@@ -220,7 +220,7 @@ function windowSketch(w, depth, glow) {
   ctx.textAlign = 'left';
   ctx.restore();
   rr(r.x, r.y, r.w, r.h, 14); ctx.strokeStyle = depth === 0 ? color : hex(color, 0.6); ctx.lineWidth = 2; ctx.stroke();
-  if (glow > 0) { rr(r.x - 4, r.y - 4, r.w + 8, r.h + 8, 17); ctx.strokeStyle = hex(SAPPHIRE, 0.55 * glow); ctx.lineWidth = 3; ctx.stroke(); }
+  if (glow > 0) { rr(r.x - 4, r.y - 4, r.w + 8, r.h + 8, 17); ctx.strokeStyle = hex(ORCHID, 0.55 * glow); ctx.lineWidth = 3; ctx.stroke(); }
   ctx.restore();
 }
 
@@ -251,7 +251,7 @@ function list(t) {
   ctx.strokeStyle = hex(LINE, 0.5); ctx.lineWidth = 1.4; ctx.stroke();
   rd.order.forEach((id, i) => {
     const win = WINDOWS[id], ry = y + pad + i * rowH, on = i === rd.sel;
-    if (on) { rr(x + pad, ry + 2, w - pad * 2, rowH - 4, 10); ctx.fillStyle = SAPPHIRE; ctx.fill(); }
+    if (on) { rr(x + pad, ry + 2, w - pad * 2, rowH - 4, 10); ctx.fillStyle = ORCHID; ctx.fill(); }
     appIcon(win.kind, x + pad + 30, ry + rowH / 2, win.color, on);
     words(win.word, x + pad + 58, ry + rowH / 2 + 8, `400 24px ${SERIF}`, on ? '#fff' : INK);
     words(win.app, x + w - pad - 18, ry + rowH / 2 + 7, `400 17px ${SERIF}`, on ? 'rgba(255,255,255,0.8)' : MUTED, 'right');
@@ -262,9 +262,9 @@ function list(t) {
 function key(x, y, sym, lit, down) {
   const s = 46, dy = down ? 2 : 0, wide = sym.length > 1 ? 70 : s;
   rr(x, y + dy, wide, s, 9);
-  ctx.fillStyle = down ? hex(SAPPHIRE, 0.18) : SHEET; ctx.fill();
-  ctx.strokeStyle = lit ? SAPPHIRE : hex(LINE, 0.9); ctx.lineWidth = lit ? 2 : 1.6; ctx.stroke();
-  ctx.fillStyle = lit ? SAPPHIRE : INK; ctx.font = `500 ${sym.length > 1 ? 19 : 23}px ${KEYS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = down ? hex(ORCHID, 0.18) : SHEET; ctx.fill();
+  ctx.strokeStyle = lit ? ORCHID : hex(LINE, 0.9); ctx.lineWidth = lit ? 2 : 1.6; ctx.stroke();
+  ctx.fillStyle = lit ? ORCHID : INK; ctx.font = `500 ${sym.length > 1 ? 19 : 23}px ${KEYS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(sym, x + wide / 2, y + s / 2 + dy + 1);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   return wide;
@@ -282,7 +282,7 @@ function legend(t) {
     const y = Y0 + i * STEP;
     ctx.save(); ctx.globalAlpha = alpha;
     if (row.keys) { let kx = X; row.keys.forEach(k => { kx += key(kx, y - 34, k, lit, lit && held(t, k)) + 10; }); }
-    else words(row.word, X, y, `400 28px ${MONO}`, lit ? SAPPHIRE : INK);
+    else words(row.word, X, y, `400 28px ${MONO}`, lit ? ORCHID : INK);
     words(row.says, X + 200, y, `italic 400 28px ${SERIF}`, lit ? INK : MUTED);
     ctx.restore();
   });

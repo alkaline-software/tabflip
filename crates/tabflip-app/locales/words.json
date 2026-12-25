@@ -422,68 +422,68 @@
     "de": "Akzentfarbe",
     "es": "Color de acento"
   },
-  "Blue": {
-    "zh-Hans": "蓝色",
-    "zh-Hant": "藍色",
-    "ja": "ブルー",
-    "ko": "파란색",
-    "fr": "Bleu",
-    "de": "Blau",
-    "es": "Azul"
+  "Periwinkle": {
+    "zh-Hans": "长春花蓝",
+    "zh-Hant": "長春花藍",
+    "ja": "ペリウィンクル",
+    "ko": "페리윙클",
+    "fr": "Pervenche",
+    "de": "Immergrün",
+    "es": "Pervinca"
   },
-  "Purple": {
-    "zh-Hans": "紫色",
-    "zh-Hant": "紫色",
-    "ja": "パープル",
-    "ko": "보라색",
-    "fr": "Violet",
-    "de": "Lila",
-    "es": "Morado"
+  "Orchid": {
+    "zh-Hans": "兰花紫",
+    "zh-Hant": "蘭花紫",
+    "ja": "オーキッド",
+    "ko": "오키드",
+    "fr": "Orchidée",
+    "de": "Orchidee",
+    "es": "Orquídea"
   },
-  "Pink": {
-    "zh-Hans": "粉色",
-    "zh-Hant": "粉紅色",
-    "ja": "ピンク",
-    "ko": "분홍색",
+  "Rose": {
+    "zh-Hans": "玫瑰",
+    "zh-Hant": "玫瑰",
+    "ja": "ローズ",
+    "ko": "로즈",
     "fr": "Rose",
-    "de": "Rosa",
+    "de": "Rosé",
     "es": "Rosa"
   },
-  "Orange": {
-    "zh-Hans": "橙色",
-    "zh-Hant": "橙色",
-    "ja": "オレンジ",
-    "ko": "주황색",
-    "fr": "Orange",
-    "de": "Orange",
-    "es": "Naranja"
+  "Peach": {
+    "zh-Hans": "蜜桃",
+    "zh-Hant": "蜜桃",
+    "ja": "ピーチ",
+    "ko": "피치",
+    "fr": "Pêche",
+    "de": "Pfirsich",
+    "es": "Melocotón"
   },
-  "Green": {
-    "zh-Hans": "绿色",
-    "zh-Hant": "綠色",
-    "ja": "グリーン",
-    "ko": "초록색",
-    "fr": "Vert",
-    "de": "Grün",
-    "es": "Verde"
+  "Moon": {
+    "zh-Hans": "月色",
+    "zh-Hant": "月色",
+    "ja": "ムーン",
+    "ko": "문",
+    "fr": "Lune",
+    "de": "Mond",
+    "es": "Luna"
+  },
+  "Leaf": {
+    "zh-Hans": "叶绿",
+    "zh-Hant": "葉綠",
+    "ja": "リーフ",
+    "ko": "리프",
+    "fr": "Feuille",
+    "de": "Blatt",
+    "es": "Hoja"
   },
   "Teal": {
-    "zh-Hans": "青色",
-    "zh-Hant": "青色",
+    "zh-Hans": "青绿",
+    "zh-Hant": "青綠",
     "ja": "ティール",
-    "ko": "청록색",
-    "fr": "Sarcelle",
-    "de": "Blaugrün",
+    "ko": "틸",
+    "fr": "Bleu canard",
+    "de": "Petrol",
     "es": "Verde azulado"
-  },
-  "Graphite": {
-    "zh-Hans": "石墨色",
-    "zh-Hant": "石墨色",
-    "ja": "グラファイト",
-    "ko": "흑연색",
-    "fr": "Graphite",
-    "de": "Graphit",
-    "es": "Grafito"
   },
   "Your own color": {
     "zh-Hans": "自定义颜色",

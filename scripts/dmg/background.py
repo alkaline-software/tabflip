@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The disk image's Finder background: "Drag Tabflip to Applications" on
-the app's page color, with a sapphire arrow between where the app icon
+the app's page color, with an orchid arrow between where the app icon
 and the Applications link sit. 1320x840 pixels at 144 dpi, which Finder
 shows as the 660x420 window release-mac.sh opens. Needs Pillow and LXGW
 WenKai Medium (the face Alkaline Software's disk images use); the PNG
@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 W, H = 1320, 840
 PAGE = (251, 251, 250)         # the window's page, #FBFBFA
 INK = (31, 30, 29)             # the ink, #1F1E1D
-ACCENT = (42, 105, 180)        # the accent's light shade, #2A69B4
+ACCENT = (132, 82, 147)        # the product's accent in the light appearance, orchid, #845293
 FONT = Path.home() / "Library/Fonts/LXGWWenKai-Medium.ttf"
 OUT = Path(__file__).with_name("background.png")
 

@@ -554,7 +554,7 @@ impl Settings {
             .w(CONTROL_W)
             .justify_between()
             .children(look::PRESETS.iter().map(|p| {
-                let on = p.name.eq_ignore_ascii_case(&highlight);
+                let on = look::preset(&highlight).is_some_and(|c| c.name == p.name);
                 let name = p.name;
                 div()
                     .id(name)

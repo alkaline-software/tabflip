@@ -1,7 +1,7 @@
 //! The Settings window's look: the palette Alkaline Software's apps share
 //! (`themes/tabflip.json`, one config per appearance, near white with a
 //! trace of warmth in the light appearance), with Tabflip's accent,
-//! sapphire, painted into both configs before the toolkit gets them, so
+//! orchid, painted into both configs before the toolkit gets them, so
 //! `Theme::change` keeps it on every appearance switch.
 //!
 //! The switcher's list is drawn in its own colors (`panel.rs`), not these.
@@ -18,8 +18,8 @@ pub struct Accent {
     link: [&'static str; 2],
 }
 
-/// Sapphire, the list's first color made the window's accent: OKLCH lightness 0.52 and chroma 0.135 in the light appearance, 0.74 and 0.105 in the dark, at hue 255. Hover is 0.02 darker in the light appearance and 0.04 lighter in the dark; active is 0.06 and 0.04 darker (`docs/design.md`, The accent).
-pub const SAPPHIRE: Accent = Accent { light: ["#2A69B4", "#2463AE", "#1657A1"], dark: ["#7DAEEC", "#89BAFA", "#71A1DF"], link: ["#2463AE", "#7DAEEC"] };
+/// Orchid, the icon's color and the list's first, the studio's accent at hue 318: OKLCH lightness 0.52 and chroma 0.13 in the light appearance, 0.74 and 0.105 in the dark, eased as the studio eases it. Hover is 0.02 darker in the light appearance and 0.04 lighter in the dark; active is 0.06 and 0.04 darker (`docs/design.md`, The accent).
+pub const ORCHID: Accent = Accent { light: ["#845293", "#7E4C8D", "#724181"], dark: ["#C498D2", "#D1A4DF", "#B78BC4"], link: ["#7E4C8D", "#C498D2"] };
 
 /// The inks the palette names by name ("@l-blue", "@d-rose"), one set an
 /// appearance, for what in the toolkit draws code.
@@ -81,7 +81,7 @@ pub fn install(cx: &mut App) {
     };
     let theme = Theme::global_mut(cx);
     for mut cfg in set.themes {
-        paint(&mut cfg, &SAPPHIRE);
+        paint(&mut cfg, &ORCHID);
         let cfg = std::rc::Rc::new(cfg);
         if cfg.mode.is_dark() {
             theme.dark_theme = cfg;

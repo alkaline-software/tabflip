@@ -21,7 +21,7 @@ pub struct Config {
     pub appear_delay_ms: u64,
     /// The list's size: "small", "medium" or "large".
     pub size: String,
-    /// The selected row's color: a preset's name ("blue") or "#rrggbb".
+    /// The selected row's color: a preset's name ("orchid") or "#rrggbb".
     pub highlight: String,
     /// Whether the item stands in the menu bar. Without it, Settings are
     /// reached by opening Tabflip again from Finder or Spotlight.
@@ -195,11 +195,11 @@ mod tests {
         assert_eq!(c.highlight(), "#F80");
         let c: Config = serde_json::from_str(r#"{"size":"enormous","highlight":"chartreuse"}"#).unwrap();
         assert_eq!(c.size(), Size::Small);
-        assert_eq!(c.highlight(), "blue");
+        assert_eq!(c.highlight(), look::DEFAULT_HIGHLIGHT);
 
         let mut c = Config::default();
-        assert!(c.set_highlight("Green"));
-        assert_eq!(c.highlight, "green");
+        assert!(c.set_highlight("Leaf"));
+        assert_eq!(c.highlight, "leaf");
         assert!(c.set_highlight("#F80"));
         assert_eq!(c.highlight, "#ff8800");
         assert!(!c.set_highlight("#ff88"));

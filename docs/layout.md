@@ -21,7 +21,7 @@ crates/tabflip-app/src/
   settings.rs     the Settings window: rail, groups of rows on cards, About, the language's list
   ui.rs           the window's small parts: the pill, key caps, a page coming in, the name's face
   i18n.rs         the window's words in the person's language (locales/words.json)
-  theme.rs        the Settings palette (themes/tabflip.json) with the sapphire painted in
+  theme.rs        the Settings palette (themes/tabflip.json) with the orchid painted in
   assets.rs       our icons (assets/icons, Tabler) over gpui-component's
   sys/            every macOS call: ax, windows, focus, tap, private (SkyLight), status_item, and placement, languages, login and the Dock in mod.rs
 scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh

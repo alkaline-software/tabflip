@@ -4,7 +4,7 @@ What the product stands on, the bar every change meets, and the rules that hold 
 
 ## The standard
 
-Tabflip is an Alkaline Software product, held to the studio's standard: minimal, calm, intuitive, finished in every state. `docs/design.md` is that standard in Tabflip's own terms (its sapphire accent, its icon, its window, its list, the menu bar item, motion, languages), and every change a person can see meets it unasked. Read it before touching anything a person sees. Three of its rules hold in every session:
+Tabflip is an Alkaline Software product, held to the studio's standard: minimal, calm, intuitive, finished in every state. `docs/design.md` is that standard in Tabflip's own terms (its orchid accent, its icon, its window, its list, the menu bar item, motion, languages), and every change a person can see meets it unasked. Read it before touching anything a person sees. Three of its rules hold in every session:
 
 - **Nothing jumps.** What appears, goes, opens, closes, grows or moves does so over a moment, with the pattern its neighbors use.
 - **Every word a person sees goes through `i18n::t`** (or `tf`) and is in `locales/words.json` in every language; `cargo test -p tabflip-app` fails otherwise.

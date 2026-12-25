@@ -6,7 +6,7 @@ Tabflip is an Alkaline Software product and reads as one of the studio's because
 
 ## Rules
 
-- **Calm.** One accent, sapphire (`theme::SAPPHIRE`), for what is on, in use, chosen, or the one thing a page is for. Nothing else competes with it. The list's accent is the person's choice of color, sapphire unless they choose another, and marks the selected window alone; Settings keep the sapphire whatever the list wears.
+- **Calm.** One accent, orchid (`theme::ORCHID`), for what is on, in use, chosen, or the one thing a page is for. Nothing else competes with it. The list's accent is the person's choice of color, orchid unless they choose another, and marks the selected window alone; Settings keep the orchid whatever the list wears.
 - **Everything fits.** Every section of Settings shows all it has without scrolling. The page still scrolls, for a window dragged shorter or what is added later; a new row that would push a section past the window means the section is reworked, not left to scroll.
 - **Nothing jumps.** What appears, goes, opens, closes, grows, moves, fills or turns does so over a moment, with the pattern its neighbors use (Motion). A section's name fades with its page. A jump is a bug.
 - **A press moves nothing.** A press on a button, a switch or a choice changes what is in its own place and nothing else: no row, card or page grows, shrinks or moves, by any amount. What a press has to say goes into room that is there in every state: the control's own words ("Checking…" on its button), a line that is under its row in every state (the shortcut's), or the empty room beside a row's name on the name's own line (`line_noted`). Such a note goes after a while, fading where it stands: Updates' "Up to date." and its link to the release's notes, and the system's refusal beside Launch at login, stand beside the name for six seconds (`NOTE_FOR`). A note of something still going on, a download's progress, stays while it goes on. A line that came under a row's name after a press grew the row and moved the card under it.
@@ -40,14 +40,14 @@ One set, in `themes/tabflip.json`, the studio's: near white with a trace of warm
 
 ### The accent
 
-Sapphire, the one color the window has of its own, and the first and default color of the list. It is a blue at the studio's weight: OKLCH lightness 0.52 and chroma 0.135 in the light appearance, 0.74 and 0.105 in the dark, at hue 255. The Mac's own blue was the list's first color and read loud and electric; at the studio's lightness and a softer chroma the same idea is deep and calm. Hues 250 and 260 were tried beside it in the list: 250 leaned to cyan, 260 to violet. Hover is 0.02 darker in the light appearance and 0.04 lighter in the dark; active is 0.06 and 0.04 darker. A link is the hover shade in the light appearance and the base in the dark.
+Orchid, the one color the window has of its own, and the first and default color of the list: the studio's accent at hue 318, OKLCH lightness 0.52 in the light appearance and 0.74 in the dark. Until v0.2.5 it was sapphire, a blue at hue 255, and Tabflip's icon was taken for the studio's other blue ones in the Dock. Hover is 0.02 darker in the light appearance and 0.04 lighter in the dark; active is 0.06 and 0.04 darker. A link is the hover shade in the light appearance and the base in the dark.
 
 | | Base | Hover | Active |
 |---|---|---|---|
-| Light | `#2A69B4` | `#2463AE` | `#1657A1` |
-| Dark | `#7DAEEC` | `#89BAFA` | `#71A1DF` |
+| Light | `#845293` | `#7E4C8D` | `#724181` |
+| Dark | `#C498D2` | `#D1A4DF` | `#B78BC4` |
 
-White on the light shade is 5.6 to 1; the ink on the dark shade is 7.2 to 1. The light shade is 2 to 1 on the frame, so the icon's sapphire is the dark shade, which stands clear of the navy at 6.1 to 1. It is painted into both theme configs before the toolkit gets them (`theme::install`), so every appearance switch keeps it. The person's choice of accent colors the list alone: a menu bar app's one window has no need of a choice of its own.
+White on the light shade is 5.8 to 1; the ink on the dark shade is 7 to 1. The icon's orchid is a clearer one (`#d99ee7`), which stands clear of the navy. The accent is painted into both theme configs before the toolkit gets them (`theme::install`), so every appearance switch keeps it. The person's choice of accent colors the list alone: a menu bar app's one window has no need of a choice of its own.
 
 ### The list's own colors
 
@@ -60,17 +60,17 @@ The list is drawn over whatever is on screen, in the system's appearance, and is
 | Words | `#1D1D1F` | `#F5F5F7` |
 | The app's name, dim | the words at 50% | the words at 50% |
 
-The selected row's color is the list's accent, the person's choice (`look::highlight`, kept in the config as `highlight`): seven colors of one family, or a hex color of the person's own. The seven are drawn to the sapphire's standard: OKLCH lightness 0.52 in the light appearance and 0.55 to 0.56 on the dark list, a step lighter so white still reads on it, at one chroma eased where a hue is loud, so no color weighs more than another and white reads on each at 4.5 to 1 or better. The Mac's own colors were the list's first set; at the system's brightness its blue read electric and its orange and green would not carry white. Red is left out: beside pink and orange it was a fourth warm color.
+The selected row's color is the list's accent, the person's choice (`look::highlight`, kept in the config as `highlight`): the studio's seven, in the one order they have in every product, from Tabflip's own on, or a hex color of the person's own. In the light appearance each is the accent's light shade; on the dark list it is as light as white still reads on at 4.5 to 1, and Moon, a navy in the light appearance, is its yellow; on that and on peach, light in both, the words are dark. A name from before the seven (Blue, Purple, Pink, Orange, Green, Graphite) is the nearest of them (`look::preset`).
 
 | Color | Hue | Light | Dark |
 |---|---|---|---|
-| Blue, the default (sapphire) | 255 | `#2A69B4` | `#3475C4` |
-| Purple | 305 | `#7B51A6` | `#885CB5` |
-| Pink | 355 | `#A4406D` | `#B14C79` |
-| Orange, at 0.56 and 0.58, where it is not brown | 55 | `#AD5C15` | `#B3621E` |
-| Green, chroma eased | 145 | `#3E7941` | `#448247` |
-| Teal, chroma eased | 210 | `#147684` | `#177F8E` |
-| Graphite, the sapphire's gray | 255 | `#626A73` | `#6E757F` |
+| Orchid, the default | 318 | `#845293` | `#9960AA` |
+| Rose | 0 | `#9C4A66` | `#B45777` |
+| Peach | 38 | `#FE9B7D` | `#FFA790` |
+| Moon | 285, 95 | `#393567` | `#E2D191` |
+| Leaf | 148 | `#46764C` | `#4C8154` |
+| Teal | 208 | `#277580` | `#24818D` |
+| Periwinkle | 272 | `#5061B3` | `#5D70C3` |
 
 Text on the selected row is white, or the dark ink on a pale color of the person's own.
 
@@ -96,10 +96,10 @@ One drawing in the studio's manner, so the Dock reads it as one of the studio's.
 
 ### The manner
 
-- **The ground** is the Alkaline Software cream with a fifth of sapphire in it, so the Dock tells the studio's icons apart by their grounds while the drawings stay one hand. The cream is a diagonal gradient from `#fdf8ee` at the top left to `#f1e4d0` at the bottom right; each end is mixed with the mean of sapphire's two base shades (`#2A69B4` and `#7DAEEC`), 16% at the top left and 24% at the bottom right, so the wash deepens toward the shadowed corner: `#e2e7e9` to `#cbcfd0` (`ground` in `icon.html`). The gradient is computed per pixel: a canvas gradient fill is dithered by the browser, and that noise makes the PNG about ten times larger.
+- **The ground** is the Alkaline Software cream with orchid in it, so the Dock tells the studio's icons apart by their grounds while the drawings stay one hand. The cream is a diagonal gradient from `#fdf8ee` at the top left to `#f1e4d0` at the bottom right; each end is mixed with a clear orchid (`THEME`, `#bb61cf`), 34% at the top left and 48% at the bottom right, so the wash deepens toward the shadowed corner: `#e7c5e3` to `#d7a5d0` (`ground` in `icon.html`). The gradient is computed per pixel: a canvas gradient fill is dithered by the browser, and that noise makes the PNG about ten times larger.
 - **The lines** are navy (`#2b2556`), with one amber stroke (`#ffb83e`), the same in every icon of the studio. Tabflip's carries no violet spark: beside the cards it crowded the drawing.
-- **The product's accent** takes the one place the subject has for a color of its own: sapphire's dark shade (`#7DAEEC`) fills the window that is chosen.
-- **The subject** is two windows seen plainly from the front, rounded cards, the one in front up and to the right of the one behind, as the switcher moves from the window just used to the one chosen. The front one is filled with sapphire and its title bar is the amber stroke; the one behind is white paper (the studio's cream read warm and out of place on the cool ground). The menu bar item is the same two cards, so the item and the icon are one drawing. Lines only, few of them, no words.
+- **The product's color** takes the one place the subject has for a color of its own: a light, clear orchid (`#d99ee7`) fills the window that is chosen.
+- **The subject** is two windows seen plainly from the front, rounded cards, the one in front up and to the right of the one behind, as the switcher moves from the window just used to the one chosen. The front one is filled with orchid and its title bar is the amber stroke; the one behind is white paper (the studio's cream read warm and out of place on the cool ground). The menu bar item is the same two cards, so the item and the icon are one drawing. Lines only, few of them, no words.
 - **It keeps to the room the studio's other drawings take**: about 16 to 84 across and 20 to 80 down in the 100-unit body, lines included, centered (`PAIR` in `icon.html`). The first stack ran from 8 to 92 and read as touching the edges beside its neighbors in the Dock.
 - **It is one icon everywhere.** No dark variant.
 
@@ -125,7 +125,7 @@ A change to the icon is made on the page, looked at there, rendered again, built
 
 ## The README's picture
 
-The README opens with one moving picture (`.github/readme.gif`): what Tabflip does, played as a person does it, drawn in the hand of the studio's sites and never recorded from the screen. A recording carries one machine's fonts and whatever was open, and goes stale with every change of the window; a drawing is made again in seconds. It stands at the head of the README (`<p align="center"><img src=".github/readme.gif" alt="…" width="100%"></p>`, the alt saying what plays). Tabflip's story, under the title Switch between windows, not apps, is told by keys alone, so no pointer is drawn: a screen with two Chrome windows (Gmail, Facebook), Zed and the Finder, the app in front named in the menu bar. ⌘ held and Tab pressed shows the list, the window used before chosen on sapphire; Tab moves down twice and ⇧Tab up once; letting go of ⌘ brings that window in front, its edge lit a moment. A quick ⌘Tab goes to the last window with no list, and a round given up with Esc changes nothing. At the right, the five moves, their caps pressed while their keys are down.
+The README opens with one moving picture (`.github/readme.gif`): what Tabflip does, played as a person does it, drawn in the hand of the studio's sites and never recorded from the screen. A recording carries one machine's fonts and whatever was open, and goes stale with every change of the window; a drawing is made again in seconds. It stands at the head of the README (`<p align="center"><img src=".github/readme.gif" alt="…" width="100%"></p>`, the alt saying what plays). Tabflip's story, under the title Switch between windows, not apps, is told by keys alone, so no pointer is drawn: a screen with two Chrome windows (Gmail, Facebook), Zed and the Finder, the app in front named in the menu bar. ⌘ held and Tab pressed shows the list, the window used before chosen on orchid; Tab moves down twice and ⇧Tab up once; letting go of ⌘ brings that window in front, its edge lit a moment. A quick ⌘Tab goes to the last window with no list, and a round given up with Esc changes nothing. At the right, the five moves, their caps pressed while their keys are down.
 
 - **The hand.** Hairlines on warm paper (`#F3F1EA`), a window a sheet of `#F8F6F0` with an edge of `#8E8A80`, words in `#1F1E1D` and `#77746B`; each part a pale wash of its color (9%) with an edge of it, its name in its color; lines stand for words. Source Serif 4 for the name, the title and what a part is called, its italic for what something does, JetBrains Mono for a key or a short label, all from Google Fonts so every machine renders the same picture.
 - **The layout.** In a 1920 by 1008 box: the icon and the name (with its kanji, where it has one) at the top left, the system at the top right in the accent, and the title under them, one line of what Tabflip is for. The stage at the left; at the right a list of what plays, a row each with its keys on caps, lit in its color while it plays and a shade darker once it has.

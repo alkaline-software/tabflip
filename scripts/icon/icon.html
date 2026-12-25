@@ -55,19 +55,20 @@
 <script>
 // The icon is drawn in a 100-unit box. `bleed` fills the whole canvas as a square, opaque to its corners: the .icns, since macOS masks every app icon to its own rounded square and shows anything transparent as a gray border. Otherwise the body is an inset squircle with a margin and a shadow: the PNGs the window shows.
 //
-// The navy and the amber are the studio's and the same in every icon; Tabflip's carries no spark, which crowded the stack (the old candidates still draw it in VIOLET). ACCENT is Tabflip's sapphire at its dark shade, which fills the chosen window and stands clear of the navy. The ground is the studio's cream with a fifth of the accent in it (`ground`): ACCENT_LIGHT and ACCENT_DARK are the accent's base shades in the two appearances (docs/design.md, The accent).
-const NAVY = '#2b2556', AMBER = '#ffb83e', VIOLET = '#6a3fd9', ACCENT = '#7daeec', PAPER = '#ffffff';
-const ACCENT_LIGHT = '#2A69B4', ACCENT_DARK = '#7DAEEC';
+// The navy and the amber are the studio's and the same in every icon; Tabflip's carries no spark, which crowded the stack (the old candidates still draw it in VIOLET). ACCENT is Tabflip's orchid at a light, clear shade, which fills the chosen window and stands clear of the navy. The ground is the studio's cream with THEME, the same orchid, in it (`ground`; docs/design.md, The app icon).
+const NAVY = '#2b2556', AMBER = '#ffb83e', VIOLET = '#6a3fd9', ACCENT = '#d99ee7', PAPER = '#ffffff';
+const THEME = '#bb61cf';   // the product's color in the ground
 const CREAM = ['#fdf8ee', '#f1e4d0'];   // the studio's ground, top left to bottom right
 
-// The ground with the accent in it: each end of the cream mixed with the mean of the accent's two base shades, 16% at the top left and 24% at the bottom right, so the wash deepens toward the shadowed corner.
-function ground(light = ACCENT_LIGHT, dark = ACCENT_DARK) {
+// The ground with the product's color in it: each end of the cream mixed with
+// THEME, 34% at the top left and 48% at the bottom right, so the wash deepens
+// toward the shadowed corner (the standards' rule).
+function ground(theme = THEME) {
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const hex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-  const [l, d] = [rgb(light), rgb(dark)];
-  const accent = l.map((v, i) => (v + d[i]) / 2);
-  const mix = (base, t) => hex(rgb(base).map((v, i) => v + (accent[i] - v) * t));
-  return [mix(CREAM[0], 0.16), mix(CREAM[1], 0.24)];
+  const color = rgb(theme);
+  const mix = (base, t) => hex(rgb(base).map((v, i) => v + (color[i] - v) * t));
+  return [mix(CREAM[0], 0.34), mix(CREAM[1], 0.48)];
 }
 
 // Which candidate is drawn: see CANDIDATES. 1 is the one in use.
@@ -283,7 +284,7 @@ const CANDIDATES = {
   4: { name: 'Fanned stack, arrow', desc: 'The fanned stack with the amber stroke as an arrow that comes off the back of the stack and lands on the front. It crowded the spark and read as a refresh sign.', glyph(ctx) { stackGlyph(ctx, true); spark(20, 21)(ctx); }, template: stackTemplate },
 };
 
-const ICON = { ...CANDIDATES[VARIANT], bg: ground() };  // the cream with the accent in it, top left to bottom right
+const ICON = { ...CANDIDATES[VARIANT], bg: ground() };  // the cream with THEME in it, top left to bottom right
 const drawTemplate = ICON.template;
 
 function drawIcon(canvas, icon, px, bleed) {

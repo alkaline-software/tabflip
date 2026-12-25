@@ -35,7 +35,7 @@ Between rounds, each time another app comes forward, only that app is asked whic
 
 ## The look
 
-`look.rs` holds the list's size (Small, Medium, Large, a scale on every measure: 1, 1.25, 1.5) and the list's accent (`highlight` in the code and the config): seven colors of one family by name (sapphire first), each with a light and a dark value, or a hex color of the person's own, with `dark_text_on` deciding when text on it turns dark.
+`look.rs` holds the list's size (Small, Medium, Large, a scale on every measure: 1, 1.25, 1.5) and the list's accent (`highlight` in the code and the config): the studio's seven colors by name (orchid first), each with a light and a dark value, or a hex color of the person's own, with `dark_text_on` deciding when text on it turns dark.
 
 ## The update
 
