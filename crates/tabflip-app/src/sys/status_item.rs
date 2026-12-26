@@ -5,7 +5,7 @@
 //! (`assets/icons/menubar.png`, drawn by `scripts/make-icon.sh`), which
 //! the system tints. A left click opens Settings where they were left,
 //! and a right click (or Control and a click) shows its menu: the
-//! sections, each with the rail's icon, then Quit. General can swap the
+//! sections, each with the rail's icon, the updates, then Quit. General can swap the
 //! two clicks (Swap clicks) and hide the item (Show in menu bar); both
 //! change at once (`set`).
 //!
@@ -16,7 +16,7 @@
 //! An item with a menu set would show it for either click. The menu's
 //! choices call the same target, each known by its tag.
 //!
-//! The menu's icons are the window's Tabler SVGs, drawn by resvg at one
+//! The menu's icons are the window's own SVGs, drawn by resvg at one
 //! and two pixels a point into a template image, so the system tints them
 //! for the light, the dark and the highlighted line. An app built on the
 //! macOS 27 SDK has its menus' images hidden unless each item asks for its
@@ -38,8 +38,8 @@ use objc2_foundation::{NSData, NSObject, NSSize, NSString};
 /// icon before them, its key equivalent, and whether a line stands over it.
 pub struct MenuLine {
     pub key: &'static str,
-    pub title: &'static str,
-    pub icon: &'static [u8],
+    pub title: String,
+    pub icon: Vec<u8>,
     pub keys: &'static str,
     pub gap: bool,
 }
@@ -148,10 +148,10 @@ pub fn install(lines: &[MenuLine], menu_on_left: bool, shown: bool) -> Option<Un
         if line.gap {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
-        let it = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(line.title), Some(sel!(pick:)), &NSString::from_str(line.keys)) };
+        let it = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(&line.title), Some(sel!(pick:)), &NSString::from_str(line.keys)) };
         unsafe { it.setTarget(Some(&target)) };
         it.setTag(i as isize);
-        it.setImage(line_image(line.icon).as_deref());
+        it.setImage(line_image(&line.icon).as_deref());
         // An app built on the macOS 27 SDK has its menus' images hidden
         // unless each item asks for its own (`preferredImageVisibility`,
         // `.visible` = 1); before 27 there is no such choice and they are
@@ -194,13 +194,15 @@ pub fn set(menu_on_left: bool, shown: bool) {
     });
 }
 
-/// Each choice of the menu named again, by its tag: the language changed.
+/// Each choice of the menu named again, by its tag, with its icon: the
+/// language changed, or a newer version waits.
 pub fn retitle(lines: &[MenuLine]) {
     ITEM.with(|i| {
         if let Some((_, menu)) = i.borrow().as_ref() {
             for (tag, line) in lines.iter().enumerate() {
                 if let Some(item) = menu.itemWithTag(tag as isize) {
-                    item.setTitle(&NSString::from_str(line.title));
+                    item.setTitle(&NSString::from_str(&line.title));
+                    item.setImage(line_image(&line.icon).as_deref());
                 }
             }
         }

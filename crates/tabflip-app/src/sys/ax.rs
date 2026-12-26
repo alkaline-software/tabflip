@@ -46,6 +46,24 @@ pub fn trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
 }
 
+/// Whether the system now refuses to answer for want of Accessibility. The
+/// flag above is what it was at launch, and a tap may go on saying it is on
+/// after the grant is gone; a question refused is so now. The Dock is asked,
+/// which is always there (the system-wide element answers the same with the
+/// grant and without it), and nothing is asked of the person. Off the main
+/// thread: with the grant there, it is another app that answers.
+pub fn refused() -> bool {
+    const API_DISABLED: i32 = -25211;
+    let dock = objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&name("com.apple.dock"));
+    let Some(dock) = dock.firstObject().and_then(|a| Element::app(a.processIdentifier())) else { return false };
+    let mut out: Ref = std::ptr::null_mut();
+    let err = unsafe { AXUIElementCopyAttributeValue(dock.0, as_ref(&name("AXRole")), &mut out) };
+    if !out.is_null() {
+        unsafe { CFRelease(out) };
+    }
+    err == API_DISABLED
+}
+
 /// The system's own question, which puts the app in Accessibility's list
 /// and offers to open it there.
 pub fn ask_trust() -> bool {
@@ -155,12 +173,22 @@ impl Element {
         Some(Element(r))
     }
 
-    /// The elements an attribute lists, such as an app's windows.
-    pub fn elements(&self, attribute: &str) -> Vec<Element> {
-        let Some(v) = self.copy(attribute) else { return Vec::new() };
+    /// An app's windows, or None when it did not answer in time: one that
+    /// has none says so.
+    pub fn windows(&self) -> Option<Vec<Element>> {
+        const CANNOT_COMPLETE: i32 = -25204;
+        let mut out: Ref = std::ptr::null_mut();
+        let err = unsafe { AXUIElementCopyAttributeValue(self.0, as_ref(&name("AXWindows")), &mut out) };
+        if err == CANNOT_COMPLETE {
+            return None;
+        }
+        if err != 0 || out.is_null() {
+            return Some(Vec::new());
+        }
+        let v = Value(out);
         let obj = unsafe { &*(v.0 as *const objc2::runtime::AnyObject) };
-        let Some(array) = obj.downcast_ref::<NSArray>() else { return Vec::new() };
-        array.iter().map(|item| Element(unsafe { CFRetain(objc2::rc::Retained::as_ptr(&item) as Ref) })).collect()
+        let Some(array) = obj.downcast_ref::<NSArray>() else { return Some(Vec::new()) };
+        Some(array.iter().map(|item| Element(unsafe { CFRetain(objc2::rc::Retained::as_ptr(&item) as Ref) })).collect())
     }
 
     pub fn set_bool(&self, attribute: &str, value: bool) -> bool {
@@ -186,5 +214,57 @@ impl Element {
         let mut id = 0u32;
         let err = unsafe { _AXUIElementGetWindow(self.0, &mut id) };
         (err == 0 && id != 0).then_some(id)
+    }
+}
+
+type Told = extern "C" fn(observer: Ref, element: Ref, notice: Ref, info: Ref);
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXObserverCreate(pid: i32, callback: Told, out: *mut Ref) -> i32;
+    fn AXObserverAddNotification(observer: Ref, element: Ref, notice: Ref, info: Ref) -> i32;
+    fn AXObserverGetRunLoopSource(observer: Ref) -> Ref;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFRunLoopGetMain() -> Ref;
+    fn CFRunLoopAddSource(rl: Ref, source: Ref, mode: Ref);
+    fn CFRunLoopRemoveSource(rl: Ref, source: Ref, mode: Ref);
+    static kCFRunLoopCommonModes: Ref;
+}
+
+/// One window watched, for as long as this is held: told of when it is
+/// closed, minimized or brought back, which the app says once it is so. A
+/// window's motion into the Dock takes a while, and nothing asks meanwhile.
+pub struct Watch(Ref);
+
+unsafe impl Send for Watch {}
+
+impl Watch {
+    /// Off the main thread, since the app is asked; `told` is called on it.
+    pub fn on(pid: i32, window: &Element, told: fn()) -> Option<Watch> {
+        extern "C" fn heard(_: Ref, _: Ref, _: Ref, info: Ref) {
+            let told: fn() = unsafe { std::mem::transmute(info) };
+            told();
+        }
+        let mut observer: Ref = std::ptr::null_mut();
+        if unsafe { AXObserverCreate(pid, heard, &mut observer) } != 0 || observer.is_null() {
+            return None;
+        }
+        for notice in ["AXUIElementDestroyed", "AXWindowMiniaturized", "AXWindowDeminiaturized"] {
+            unsafe { AXObserverAddNotification(observer, window.0, as_ref(&name(notice)), told as *const () as Ref) };
+        }
+        unsafe { CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes) };
+        Some(Watch(observer))
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        unsafe {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(self.0), kCFRunLoopCommonModes);
+            CFRelease(self.0);
+        }
     }
 }

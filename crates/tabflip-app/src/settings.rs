@@ -13,24 +13,27 @@
 //! the window is open (`sys::in_dock`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::tooltip::Tooltip;
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon, Root, Sizable as _};
+use tabflip_core::keys::Act;
 use tabflip_core::look::{self, Size};
-use tabflip_core::shortcut::Shortcut;
+use tabflip_core::shortcut::{Invalid, Shortcut};
 use tabflip_core::update;
 
 use crate::controller::{self, Controller};
 use crate::i18n::{self, t, tf};
-use crate::sys;
-use crate::ui::{float_shadow, key_caps, page_in, pill, small_pill, swallow_click, wordmark, Press, MENU_IN, MENU_OUT, TURN};
+use crate::menu::{struck, Answers, Entry, Menus, Sign, Struck};
+use crate::scroll::{self, Scrollers};
+use crate::sys::{self, windows::Is, windows::Window as Win};
+use crate::widgets::{choice_pill, hover_layer, key_caps, key_text, lit, mix, next_frame, page_in, run, small_pill, swallow_click, tip, weighted, wordmark, Lights as _, Motion, Press};
 
 /// The settings' sections, in the rail's order: key, name (the key of
 /// its other languages), icon.
@@ -67,6 +70,12 @@ const CARD_R: Pixels = px(12.);
 /// long it takes to come and go (`line_noted`, `passing`).
 const NOTE_FOR: Duration = Duration::from_secs(6);
 const NOTE_FADE: Duration = Duration::from_millis(400);
+/// How long a word over the page stands: what went wrong takes longer to read.
+const NOTICE_FOR: Duration = Duration::from_secs(8);
+/// The window fading into a new language.
+const LANG_FADE: Duration = Duration::from_millis(260);
+/// A line under a row's name that names keys: the caps are taller than its words.
+const KEYS_LINE: f32 = 17.;
 
 pub struct Settings {
     controller: Entity<Controller>,
@@ -80,21 +89,18 @@ pub struct Settings {
     hex: Entity<InputState>,
     hex_error: bool,
     scroll: ScrollHandle,
+    scrollers: Rc<Scrollers>,
     /// A press on the window's top or the rail that may become a drag.
     win_move: bool,
-    /// Something small that is there or is not, by its name: whether it
-    /// is, since when, and how many times it changed (`presence`).
-    presences: RefCell<HashMap<String, (bool, Instant, u32)>>,
-    /// Each choice: the one it came from, the one chosen, when.
-    seg_state: RefCell<HashMap<&'static str, (&'static str, &'static str, Option<Instant>)>>,
-    /// Where each choice's segment was drawn last, for the plate to slide.
-    seg_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
-    /// The language's list: open, by the serial of its opening; the one
-    /// going, drawn a moment more; where its field was drawn last.
-    pick: Option<u32>,
-    pick_gone: Option<(u32, Instant)>,
-    pick_serial: u32,
-    pick_at: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    motion: Motion,
+    /// The list open and the one going, where the fields that drop them were
+    /// drawn last, and what had the keyboard before.
+    menus: Menus,
+    language_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    left_out_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    before: Option<FocusHandle>,
+    /// How many lines the shortcut's own takes in a language, found once.
+    lines: Cell<Option<(&'static str, f32)>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -118,9 +124,13 @@ impl Settings {
         });
         // Coming back to the window reads again what may have changed in
         // System Settings meanwhile: Login Items, and Accessibility, by
-        // trying the tap.
+        // trying the tap. Left with the shortcut waiting for its keys, the
+        // wait is over: every key pressed in the other app would be taken
+        // for it, and none would reach that app.
         let back = cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
+            if !window.is_window_active() {
+                this.controller.update(cx, |c, cx| c.stop_recording(cx));
+            } else {
                 this.login = sys::launches_at_login();
                 this.controller.update(cx, |c, cx| c.listen_soon(cx));
                 cx.notify();
@@ -135,36 +145,127 @@ impl Settings {
             hex,
             hex_error: false,
             scroll: ScrollHandle::new(),
+            scrollers: Rc::default(),
             win_move: false,
-            presences: RefCell::default(),
-            seg_state: RefCell::default(),
-            seg_bounds: Rc::default(),
-            pick: None,
-            pick_gone: None,
-            pick_serial: 0,
-            pick_at: Rc::default(),
+            motion: Motion::default(),
+            menus: Menus::default(),
+            language_at: Rc::default(),
+            left_out_at: Rc::default(),
+            before: None,
+            lines: Cell::default(),
             _subscriptions: vec![observe, changes, back],
         }
     }
 }
 
-struct Open(WindowHandle<Root>, Entity<Settings>);
+/// The window, its view, and the window server's number for it.
+struct Open(WindowHandle<Root>, Entity<Settings>, u32);
 
 impl Global for Open {}
 
 /// A probe's step, for a picture of a state (`TABFLIP_GO`, main.rs):
-/// `pick:language` opens the language's list, `language:<code>` sets
+/// `pick:language` and `pick:left` press the field of a list, `key:<key>`
+/// sends the window a key, `move:<x>,<y>`, `down:<x>,<y>`,
+/// `up:<x>,<y>` and `wheel:<x>,<y>,<dy>` the pointer's events (`click:<x>,<y>`
+/// is a press and its release a few frames on), `fresh` has it drawn anew,
+/// `language:<code>` sets
 /// the language as a press on the list does, `section:<key>` another
 /// section, `dark` and `light` the appearance, `untrusted` the
 /// permission drawn as not given (and `asked`, as after one Allow),
 /// `record` the shortcut's field waiting for keys, `check` a check for
 /// updates as the button asks for one, `unreachable` a check that could
 /// not reach GitHub, `newer` a newer version found, `downloading` its
-/// download under way.
+/// download under way, `installing` and `failed` what comes of it,
+/// `trouble` something that went wrong said over the page, `left:<id>` an
+/// app left out, `shot=<path>` a picture there and then, `print` the list as
+/// it stands. `demo`, `next`, `asked`, `gone` and `end` are the list's own
+/// with sample rows; `press:<key>` gives it a key as the tap does (`tab`,
+/// `back`, `esc`, `return`, `q`, `h`, `w`, `m`).
 pub fn go(step: &str, cx: &mut App) {
-    let Some(Open(handle, settings)) = cx.try_global::<Open>().map(|o| Open(o.0, o.1.clone())) else { return };
+    use tabflip_core::keys::Key;
+    let list = controller::get(cx);
     match step {
-        "pick:language" => settings.update(cx, |s, cx| s.toggle_pick(cx)),
+        "demo" => return list.update(cx, |c, cx| c.demo(cx)),
+        "next" => return list.update(cx, |c, cx| c.demo_step(cx)),
+        "asked" => return list.update(cx, |c, cx| c.demo_asked(cx)),
+        "gone" => return list.update(cx, |c, cx| c.demo_gone(cx)),
+        "end" => return list.update(cx, |c, cx| c.demo_close(cx)),
+        "print" => return println!("{}", list.read(cx).told()),
+        s if s.starts_with("press:") => {
+            let key = match &s["press:".len()..] {
+                "tab" => Key::Trigger { back: false },
+                "back" => Key::Trigger { back: true },
+                "esc" => Key::Escape,
+                "return" => Key::Release,
+                "q" => Key::Act(Act::Quit),
+                "h" => Key::Act(Act::Hide),
+                "w" => Key::Act(Act::Close),
+                "m" => Key::Act(Act::Minimize),
+                other => return eprintln!("tabflip: no such key: {other}"),
+            };
+            return list.update(cx, |c, cx| c.press(key, cx));
+        }
+        s if s.starts_with("shot=") => {
+            let path = std::path::PathBuf::from(&s["shot=".len()..]);
+            match list.read(cx).panel().filter(|_| cx.try_global::<Open>().is_none()) {
+                Some(panel) => {
+                    let _ = panel.update(cx, |_, window, _| sys::shoot_window(window, &path)).map(|r| r.map_err(|e| eprintln!("tabflip: {e}")));
+                }
+                None => shoot(&path, cx),
+            }
+            return;
+        }
+        _ => {}
+    }
+    let Some(Open(handle, settings, _)) = cx.try_global::<Open>().map(|o| Open(o.0, o.1.clone(), o.2)) else { return };
+    match step {
+        "pick:language" | "pick:left" => {
+            let left = step == "pick:left";
+            let _ = AnyWindowHandle::from(handle).update(cx, |_, window, cx| settings.update(cx, |s, cx| if left { s.toggle_left_out(window, cx) } else { s.toggle_language(window, cx) }));
+        }
+        s if s.starts_with("key:") => {
+            if let Ok(key) = Keystroke::parse(&s["key:".len()..]) {
+                let _ = AnyWindowHandle::from(handle).update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+            }
+        }
+        // The pointer and its presses as events of the window, told to no view:
+        // what changed and asked for no draw shows as a difference from the
+        // picture after `fresh`.
+        s if s.starts_with("move:") || s.starts_with("down:") || s.starts_with("up:") || s.starts_with("wheel:") => {
+            let (what, at) = s.split_once(':').unwrap_or((s, ""));
+            let at: Vec<f32> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+            let position = point(px(at.first().copied().unwrap_or(0.)), px(at.get(1).copied().unwrap_or(0.)));
+            let _ = AnyWindowHandle::from(handle).update(cx, |_, window, cx| {
+                let modifiers = Modifiers::default();
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
+                match what {
+                    "down" => drop(window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }), cx)),
+                    "up" => drop(window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers, click_count: 1 }), cx)),
+                    "wheel" => {
+                        let delta = ScrollDelta::Pixels(point(px(0.), px(at.get(2).copied().unwrap_or(0.))));
+                        window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position, delta, modifiers, touch_phase: TouchPhase::Moved, ..Default::default() }), cx);
+                    }
+                    _ => {}
+                }
+            });
+        }
+        "fresh" => {
+            let _ = AnyWindowHandle::from(handle).update(cx, |_, window, _| window.refresh());
+        }
+        s if s.starts_with("left:") => list.update(cx, |c, cx| c.leave_out(&s["left:".len()..], true, cx)),
+        "trouble" => list.update(cx, |c, cx| c.say(tf("The settings could not be written: {e}", &[("e", &"Operation not permitted (os error 1)")]), cx)),
+        "installing" => list.update(cx, |c, cx| {
+            c.update.available = Some("9.9.9".into());
+            (c.update.installing, c.update.progress) = (true, None);
+            c.update.said.set(Said::New);
+            cx.notify();
+        }),
+        "failed" => list.update(cx, |c, cx| {
+            c.update.available = Some("9.9.9".into());
+            c.update.install_error = "the disk image would not mount: no mountable file systems".into();
+            c.update.said.set(Said::New);
+            cx.notify();
+        }),
         "dark" | "light" => {
             let mode = if step == "dark" { gpui_component::ThemeMode::Dark } else { gpui_component::ThemeMode::Light };
             let _ = handle.update(cx, |_, window, cx| gpui_component::Theme::change(mode, Some(window), cx));
@@ -181,13 +282,14 @@ pub fn go(step: &str, cx: &mut App) {
         "check" => controller::get(cx).update(cx, |c, cx| c.check_updates(false, cx)),
         "unreachable" => controller::get(cx).update(cx, |c, cx| {
             c.update.answered = true;
-            c.update.failed = true;
+            c.update.failed = Some("curl: (6) Could not resolve host: github.com".into());
             c.update.said.set(Said::New);
             cx.notify();
         }),
         "newer" => controller::get(cx).update(cx, |c, cx| {
             c.update.available = Some("9.9.9".into());
             c.update.said.set(Said::New);
+            c.name_menu();
             cx.notify();
         }),
         "downloading" => controller::get(cx).update(cx, |c, cx| {
@@ -213,8 +315,11 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
             cx.notify();
         });
     }
-    if let Some(Open(handle, _)) = cx.try_global::<Open>() {
+    if let Some(Open(handle, _, number)) = cx.try_global::<Open>() {
         let handle = *handle;
+        if sys::minimized(*number) {
+            sys::bring_back(*number);
+        }
         if handle.update(cx, |_, window, _| window.activate_window()).is_ok() {
             sys::in_dock(true);
             cx.activate(true);
@@ -249,7 +354,14 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
     let view = made.borrow_mut().take();
     match (opened, view) {
         (Ok(handle), Some(view)) => {
-            cx.set_global(Open(handle, view));
+            let number = handle.update(cx, |_, window, _| {
+                if std::env::var_os("TABFLIP_SHOT_SETTINGS").is_some() {
+                    sys::keep_on_top(window);
+                }
+                sys::window_number(window)
+            });
+            let number = number.ok().flatten().unwrap_or(0);
+            cx.set_global(Open(handle, view, number));
             cx.activate(true);
         }
         (Ok(_), None) => unreachable!("the window's build made the view"),
@@ -266,7 +378,7 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
 /// only for Settings.
 pub fn watch_close(cx: &mut App) {
     cx.on_window_closed(|cx, id| {
-        let ours = cx.try_global::<Open>().is_some_and(|Open(h, _)| h.window_id() == id);
+        let ours = cx.try_global::<Open>().is_some_and(|Open(h, ..)| h.window_id() == id);
         if !ours {
             return;
         }
@@ -278,9 +390,36 @@ pub fn watch_close(cx: &mut App) {
     .detach();
 }
 
+/// Tabflip's own window as a row of the list, while Settings are open: the
+/// one window the list could not find, since an app asks every other of its
+/// windows and never itself.
+pub fn as_row(cx: &App) -> Option<Win> {
+    let number = cx.try_global::<Open>()?.2;
+    Some(Win { is: Is::Window(number), pid: std::process::id() as i32, id: Some(number), title: t("Settings").into(), app_name: "Tabflip".into(), bundle_id: sys::bundle_id().unwrap_or_default(), minimized: sys::minimized(number), app_hidden: false, alone: false, element: None })
+}
+
+/// What a letter does to that row (`sys::act` for every other).
+pub fn act(what: Act, cx: &mut App) {
+    match what {
+        Act::Quit => cx.quit(),
+        Act::Hide => cx.hide(),
+        Act::Close => close(cx),
+        Act::Minimize => {
+            let Some((handle, number)) = cx.try_global::<Open>().map(|o| (o.0, o.2)) else { return };
+            if sys::minimized(number) {
+                sys::bring_back(number);
+            } else {
+                let _ = handle.update(cx, |_, window, _| window.minimize_window());
+            }
+        }
+    }
+    let c = controller::get(cx);
+    cx.defer(move |cx| c.update(cx, |c, cx| c.look_anew(cx)));
+}
+
 /// ⌘W: Settings closed, when they are the window in front.
 pub fn close(cx: &mut App) {
-    if let Some(Open(handle, _)) = cx.try_global::<Open>() {
+    if let Some(Open(handle, ..)) = cx.try_global::<Open>() {
         let handle = *handle;
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
@@ -290,7 +429,7 @@ pub fn close(cx: &mut App) {
 
 /// `TABFLIP_SHOT_SETTINGS`: a picture of the Settings window.
 pub fn shoot(path: &std::path::Path, cx: &mut App) {
-    if let Some(Open(handle, _)) = cx.try_global::<Open>() {
+    if let Some(Open(handle, ..)) = cx.try_global::<Open>() {
         let handle = *handle;
         let _ = handle.update(cx, |_, window, _| match sys::shoot_window(window, path) {
             Ok(()) => println!("{}", path.display()),
@@ -301,20 +440,27 @@ pub fn shoot(path: &std::path::Path, cx: &mut App) {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::widgets::drawing(window, cx);
+        self.scrollers.begin();
         let theme = cx.theme().clone();
-        let (section, lang_serial) = {
+        let (section, lang_at) = {
             let c = self.controller.read(cx);
-            (c.section, c.lang_serial)
+            (c.section, c.lang_at)
         };
         let rows = match section {
             "customize" => self.customize(window, cx),
             "about" => self.about(cx),
-            _ => self.general(cx),
+            _ => self.general(window, cx),
         };
         let title = SECTIONS.iter().find(|(k, _, _)| *k == section).map(|(_, name, _)| t(name)).unwrap_or(t("General"));
+        let notice = self.notice(cx);
+        self.scrollers.name(&self.scroll);
+        // A new language is faded into, rail and page alike, by when it was chosen.
+        let fading = lang_at.map(|at| run(at, LANG_FADE)).filter(|(_, moving)| *moving).map(|(t, _)| t);
         let page = h_flex()
             .size_full()
             .items_stretch()
+            .when_some(fading, |d, t| d.opacity(0.3 + 0.7 * t).child(next_frame()))
             .child(self.rail(section, cx))
             .child(
                 v_flex()
@@ -324,12 +470,15 @@ impl Render for Settings {
                     // The window's top is dragged by, and holds the
                     // section's name, level with the traffic lights, as the
                     // Mac's own settings do. It fades in with the page. At
-                    // General's right, the window's language.
+                    // General's right, the window's language; where a
+                    // language's words leave no room for both, it goes under
+                    // the title whole. Between the two is room for a word
+                    // over the page.
                     .child(
-                        Self::drag_region(h_flex().h(TOP_H).flex_shrink_0().w_full().px(PAGE_X).items_center(), cx)
-                            .child(page_in(format!("title-{section}"), div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title)))
-                            .child(div().flex_1())
-                            .when(section == "general", |d| d.child(page_in("language-pick", div().w(LANGUAGE_W).child(self.language_field(cx))))),
+                        Self::drag_region(h_flex().min_h(TOP_H).flex_wrap().flex_shrink_0().w_full().px(PAGE_X).items_center(), cx)
+                            .child(page_in(format!("title-{section}"), h_flex().h(TOP_H).flex_shrink_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title)))
+                            .child(h_flex().flex_1().min_w(px(20.)).h(TOP_H).px(px(16.)).items_center().justify_end().children(notice))
+                            .when(section == "general", |d| d.child(page_in("language-pick", h_flex().h(px(40.)).flex_shrink_0().w(LANGUAGE_W).child(self.language_field(cx))))),
                     )
                     .child(
                         div().relative().flex_1().min_h_0().child(
@@ -342,15 +491,11 @@ impl Render for Settings {
                                 .pt(px(2.))
                                 .pb(px(20.))
                                 .child(page_in(format!("page-{section}"), v_flex().gap(px(18.)).children(rows))),
-                        ),
-                    )
-                    .vertical_scrollbar(&self.scroll),
+                        )
+                        .vertical_scrollbar(&self.scroll),
+                    ),
             );
-        // A new language: the window fades into it, once.
-        let page = match lang_serial {
-            0 => page.into_any_element(),
-            n => page.with_animation(ElementId::Name(format!("language-{n}").into()), Animation::new(Duration::from_millis(260)).with_easing(ease_out_quint()), |d, t| d.opacity(0.3 + 0.7 * t)).into_any_element(),
-        };
+        let menu = self.menus.render(Answers { pick: Self::pick, light: Self::light, close: Self::close_menu }, &self.scrollers, window, cx);
         div()
             .id("settings")
             .key_context(KEY_CONTEXT)
@@ -359,14 +504,54 @@ impl Render for Settings {
             .size_full()
             .bg(theme.popover)
             .text_color(theme.foreground)
-            .on_action(cx.listener(|this, _: &crate::Escape, _, cx| this.close_pick(cx)))
+            // Escape puts away a list open here, and with none open closes
+            // the window, as ⌘W does.
+            .on_action(cx.listener(|this, _: &crate::Escape, window, cx| {
+                if this.menus.open.is_some() {
+                    this.close_menu(window, cx);
+                } else {
+                    window.remove_window();
+                }
+            }))
+            // A list open has the keyboard, and nothing under it hears a key.
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let Some(menu) = &this.menus.open else { return };
+                match struck(&menu.entries, this.menus.lit(), &e.keystroke) {
+                    Struck::Past => return,
+                    Struck::Nothing => {}
+                    Struck::Close => this.close_menu(window, cx),
+                    Struck::Pick(i) => this.pick(i, window, cx),
+                    Struck::To(i) => {
+                        this.menus.light(Some(i), true);
+                        cx.notify();
+                    }
+                }
+                cx.stop_propagation();
+            }))
+            .child(scroll::router(&self.scrollers, cx.entity_id()))
             .child(page)
-            .when_some(self.pick_gone.filter(|(_, at)| at.elapsed() < MENU_OUT), |d, (serial, _)| d.child(self.render_pick(serial, true, window, cx)))
-            .when_some(self.pick, |d, serial| d.child(self.render_pick(serial, false, window, cx)))
+            .children(menu)
     }
 }
 
 impl Settings {
+    /// What went wrong, in the room between the section's name and the
+    /// window's right, which is there in every state: it stands a while and
+    /// goes, and its whole words are in its label.
+    fn notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let danger = cx.theme().danger;
+        let (words, at) = {
+            let n = self.controller.read(cx).notice.as_ref()?;
+            (n.words.clone(), at_draw(&n.said, NOTICE_FOR)?)
+        };
+        let el = h_flex().gap(px(6.)).min_w_0().text_size(px(12.)).text_color(danger).child(Icon::default().path("icons/triangle-alert.svg").with_size(px(14.)).flex_shrink_0()).child({
+            // Two lines at most; the rest is in its label.
+            let whole = words.clone();
+            div().id("notice").min_w_0().line_height(px(15.)).text_ellipsis().line_clamp(2).managed_tooltip(move |window, cx| tip(whole.clone(), window, cx)).child(words)
+        });
+        Some(self.passing("notice", at, el.into_any_element(), cx))
+    }
+
     /// The rail of sections at the window's left, under its traffic
     /// lights: an icon and a name per section, the chosen one on a plate.
     /// General wears a dot while Accessibility is missing, and About
@@ -391,20 +576,24 @@ impl Settings {
         .children(SECTIONS.iter().map(|&(key, label, icon)| {
             let active = key == current;
             let dot = (key == "general" && wanting) || (key == "about" && waiting);
-            let dot = self.fade(&format!("dot-{key}"), dot, div().size(px(7.)).flex_shrink_0().rounded_full().bg(theme.primary), cx);
+            let moving = self.motion.amount(&format!("dot-{key}"), dot, cx);
+            let dot = div().size(px(7.)).flex_shrink_0().rounded_full().bg(theme.primary).opacity(moving.unwrap_or(if dot { 1. } else { 0. })).when(moving.is_some(), |d| d.child(next_frame()));
+            // The chosen one's plate and the pointer's are one ground, which
+            // a press takes from the one to the other.
+            let light = format!("rail-{key}");
+            let there = crate::widgets::chosen(&light, active);
             h_flex()
-                .id(SharedString::from(format!("rail-{key}")))
+                .id(SharedString::from(light.clone()))
+                .relative()
                 .h(px(30.))
                 .px(px(10.))
                 .gap(px(9.))
                 .items_center()
                 .rounded(px(8.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(theme.sidebar_accent))
-                .when(!active, |d| d.hover(|s| s.bg(theme.sidebar_accent.opacity(0.6))))
+                .lights_or(light, active, theme.sidebar_accent.opacity(0.6), theme.sidebar_accent)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.close_pick(cx);
                     this.controller.update(cx, |c, cx| {
                         c.section = key;
                         cx.notify();
@@ -412,8 +601,8 @@ impl Settings {
                     this.scroll.set_offset(point(px(0.), px(0.)));
                     cx.notify();
                 }))
-                .child(Icon::default().path(icon).with_size(px(15.)).text_color(if active { theme.foreground } else { theme.muted_foreground }))
-                .child(div().flex_1().text_size(px(13.)).when(active, |d| d.font_weight(FontWeight::MEDIUM)).text_color(if active { theme.foreground } else { theme.sidebar_foreground }).child(t(label)))
+                .child(Icon::default().path(icon).with_size(px(15.)).text_color(mix(theme.muted_foreground, theme.foreground, there)))
+                .child(div().flex_1().min_w_0().text_size(px(13.)).child(weighted(t(label), there, theme.foreground, theme.sidebar_foreground)))
                 .child(dot)
         }))
         .into_any_element()
@@ -421,25 +610,26 @@ impl Settings {
 
     /// General: the shortcut, how the app stands on this Mac, and the one
     /// permission.
-    fn general(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let c = self.controller.read(cx);
         let (listening, recording) = (c.listening, c.recording);
         let shortcut = c.config.shortcut();
         let (shown, swapped, asked) = (c.config.menu_bar_icon, c.config.menu_bar_swap, c.asked_trust);
         let (note, wrong): (&'static str, bool) = if let Some(e) = &c.record_error {
-            (t(e.said()), true)
+            (e.said(), true)
         } else if recording {
-            (t("Press the keys, or Esc to keep the old one."), false)
+            (RECORDING, false)
         } else if !listening {
-            (t("Allow Accessibility below first."), false)
+            (NO_TRUST, false)
         } else if c.system_switcher_stuck {
-            (t("macOS kept its own ⌘Tab; try ⌥Tab."), true)
+            (STUCK, true)
         } else if shortcut.is_command_tab() {
-            (t("Replaces the Mac's own ⌘Tab while Tabflip runs."), false)
+            (REPLACES, false)
         } else {
-            (t("Hold it, press again to move down, let go to switch."), false)
+            (HOLD, false)
         };
+        let lines = self.note_lines(window);
 
         let field = div()
             .id("shortcut")
@@ -466,22 +656,22 @@ impl Settings {
                 }
             });
         let unchanged = shortcut == Shortcut::default() || recording;
-        let reset = pill("reset", "icons/rotate.svg", t("Reset"), Press::Quiet, unchanged, &theme).flex_1().when(!unchanged, |d| {
+        let reset = choice_pill("reset", "icons/rotate.svg", t("Reset"), Press::Quiet, unchanged, &theme).flex_1().when(!unchanged, |d| {
             d.on_click(cx.listener(|this, _, window, cx| {
                 swallow_click(window, cx);
                 this.controller.update(cx, |c, cx| {
-                    c.set_shortcut(Shortcut::default());
-                    cx.notify();
+                    c.set_shortcut(Shortcut::default(), cx);
                 });
             }))
         });
         let shortcut_control = h_flex().w(CONTROL_W).gap(px(8.)).child(field).child(reset).into_any_element();
-        let shortcut_note = div().when(wrong, |d| d.text_color(theme.danger)).child(note).into_any_element();
+        // One height whatever it says, so a press on the field moves nothing.
+        let shortcut_note = div().min_h(px(lines * KEYS_LINE)).flex().items_start().when(wrong, |d| d.text_color(theme.danger)).child(key_text(t(note))).into_any_element();
 
         // A refusal stands beside the name for its time, in room the row
         // has in every state; the switch says what the system kept.
-        let login_note = self.login_error.clone().and_then(|e| Some(self.passing("login-said", at_draw(&self.login_said)?, noted(e, Some(theme.danger)), cx)));
-        let login = self.switch("login", self.login, Rc::new(|this, on, cx| {
+        let login_note = self.login_error.clone().and_then(|e| Some(self.passing("login-said", at_draw(&self.login_said, NOTE_FOR)?, noted("login-why", e, Some(theme.danger)), cx)));
+        let login = self.motion.switch("login", self.login, Rc::new(|this: &mut Self, on, _, cx| {
             match sys::set_launch_at_login(on) {
                 Ok(()) => this.login_error = None,
                 Err(e) => this.login_error = Some(e.into()),
@@ -490,8 +680,8 @@ impl Settings {
             this.login = sys::launches_at_login();
             cx.notify();
         }), cx);
-        let menu_bar = self.switch("menu-bar", shown, Rc::new(|this, on, cx| this.controller.update(cx, |c, cx| c.set_menu_bar_icon(on, cx))), cx);
-        let swap = self.switch("menu-swap", swapped, Rc::new(|this, on, cx| this.controller.update(cx, |c, cx| c.set_menu_bar_swap(on, cx))), cx);
+        let menu_bar = self.motion.switch("menu-bar", shown, Rc::new(|this: &mut Self, on, _, cx| this.controller.update(cx, |c, cx| c.set_menu_bar_icon(on, cx))), cx);
+        let swap = self.motion.switch("menu-swap", swapped, Rc::new(|this: &mut Self, on, _, cx| this.controller.update(cx, |c, cx| c.set_menu_bar_swap(on, cx))), cx);
 
         // Given: said so. Not given: Allow, the system's own question,
         // once; then the way to System Settings. The change plays once.
@@ -499,7 +689,7 @@ impl Settings {
             h_flex().h(px(28.)).w_full().gap(px(6.)).items_center().justify_center().rounded(px(8.)).bg(theme.success.opacity(0.1)).text_size(px(12.5)).text_color(theme.success).child(Icon::default().path("icons/check.svg").with_size(px(14.))).child(t("Allowed")).into_any_element()
         } else {
             let (icon, word) = if asked { ("icons/external-link.svg", t("Open Settings")) } else { ("icons/shield.svg", t("Allow")) };
-            pill("allow", icon, word, Press::Primary, false, &theme)
+            choice_pill("allow", icon, word, Press::Primary, false, &theme)
                 .w_full()
                 .on_click(cx.listener(|this, _, window, cx| {
                     swallow_click(window, cx);
@@ -507,7 +697,9 @@ impl Settings {
                 }))
                 .into_any_element()
         };
-        let access = self.arrive("access", listening, div().w(PERMIT_W).child(access), cx);
+        // The one face comes in as the other goes; there is one of them at a time.
+        let came = self.motion.amount("access", listening, cx).map(|t| if listening { t } else { 1. - t });
+        let access = div().w(PERMIT_W).opacity(came.unwrap_or(1.)).child(access).when(came.is_some(), |d| d.child(next_frame())).into_any_element();
         let access_note: &'static str = if listening { t("To see every window and switch to it.") } else { t("Turn Tabflip on in the list; it starts by itself.") };
 
         vec![
@@ -535,11 +727,12 @@ impl Settings {
 
         let sizes = div()
             .w(CONTROL_W)
-            .child(self.segmented(
+            .child(self.motion.segmented(
                 "size",
-                Size::ALL.iter().map(|s| (s.name(), t(s.name()))).collect(),
+                Size::ALL.iter().map(|s| (s.name(), "", t(s.name()).into())).collect(),
                 size_now.name(),
-                Rc::new(|this, key, cx| {
+                true,
+                Rc::new(|this: &mut Self, key, _, cx| {
                     let size = Size::from_config(key);
                     this.controller.update(cx, |c, cx| c.set_size(size, cx));
                 }),
@@ -564,7 +757,7 @@ impl Settings {
                     .border_2()
                     .border_color(if on { theme.foreground.opacity(0.7) } else { gpui::transparent_black() })
                     .cursor_pointer()
-                    .tooltip(move |window, cx| Tooltip::new(t(name)).build(window, cx))
+                    .managed_tooltip(move |window, cx| tip(t(name), window, cx))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         swallow_click(window, cx);
                         this.controller.update(cx, |c, cx| c.set_highlight(name, cx));
@@ -597,7 +790,7 @@ impl Settings {
             let k = size_now.scale();
             let pick = look::highlight(&highlight, dark);
             let text = if look::dark_text_on(pick) { rgb(0x1d1d1f).into() } else { gpui::white() };
-            h_flex()
+            let row = h_flex()
                 .w(CONTROL_W)
                 .h(px(30. * k))
                 .px(px(9. * k))
@@ -607,40 +800,45 @@ impl Settings {
                 .text_color(text)
                 .child(div().size(px(16. * k)).flex_shrink_0().rounded(px(4. * k)).bg(text.opacity(0.35)))
                 .child(div().text_size(px(13. * k)).child("Gmail"))
-                .child(div().ml_auto().text_size(px(11. * k)).opacity(0.75).child("Google Chrome"))
-                .into_any_element()
+                .child(div().ml_auto().text_size(px(11. * k)).opacity(0.75).child("Google Chrome"));
+            // In the room its largest takes, so a press on Size moves nothing.
+            h_flex().h(px(30. * Size::Large.scale())).child(row).into_any_element()
         };
 
-        vec![group(
-            Some(t("The list")),
-            vec![
-                line(t("Size"), None, sizes, &theme),
-                line(t("Accent"), None, swatches, &theme),
-                line(t("Your own color"), hex_note, hex, &theme),
-                line(t("Preview"), None, preview, &theme),
-            ],
-            &theme,
-        )]
+        vec![
+            group(
+                Some(t("The list")),
+                vec![
+                    line(t("Size"), None, sizes, &theme),
+                    line(t("Accent"), None, swatches, &theme),
+                    line(t("Your own color"), hex_note, hex, &theme),
+                    line(t("Preview"), None, preview, &theme),
+                ],
+                &theme,
+            ),
+            group(Some(t("Apps")), vec![line(t("Leave out"), None, self.left_out_field(cx), &theme)], &theme),
+        ]
     }
 
     /// About, the same in every product: the title card, set as a film's first one is; under it the pills to the source and the release's notes; then the updates, what a check found with the one button that checks or installs, and whether to look once a day. The update is fetched and put in place by Tabflip itself, which then opens again as the new version.
     fn about(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let current = update::current_version();
-        let hover = theme.link;
         let site = update::repo_page();
         let open_site = {
             let site = site.clone();
-            move |_: &ClickEvent, _: &mut Window, _: &mut App| sys::open_url(&site)
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| open(&site, cx)
         };
+        let studio_lit = lit("about-studio");
         let studio = div()
             .id("about-studio")
+            .relative()
             .cursor_pointer()
-            .text_color(theme.foreground)
+            .text_color(mix(theme.foreground, theme.link, studio_lit))
             .text_decoration_1()
-            .text_decoration_color(theme.foreground.opacity(0.35))
-            .hover(move |s| s.text_color(hover).text_decoration_color(hover))
-            .on_click(|_, _, _| sys::open_url("https://github.com/alkaline-software"))
+            .text_decoration_color(mix(theme.foreground.opacity(0.35), theme.link, studio_lit))
+            .child(hover_layer("about-studio"))
+            .on_click(|_, _, cx| open("https://github.com/alkaline-software", cx))
             .child("Alkaline Software")
             .into_any_element();
         let title = v_flex()
@@ -649,18 +847,23 @@ impl Settings {
             .pt(px(30.))
             .pb(px(28.))
             .child(weave(t("{studio} presents"), vec![("studio", studio)], h_flex().text_size(px(14.)).text_color(theme.muted_foreground)))
-            .child(div().id("about-icon").mt(px(18.)).cursor_pointer().hover(|s| s.opacity(0.82)).on_click(open_site.clone()).child(img("icon/app-large.png").size(px(88.)).flex_shrink_0()))
-            .child(div().id("about-name").mt(px(6.)).cursor_pointer().hover(|s| s.opacity(0.82)).on_click(open_site).child(wordmark("Tabflip", 42., theme.primary, cx)))
+            .child(div().id("about-icon").relative().mt(px(18.)).cursor_pointer().opacity(1. - 0.18 * lit("about-icon")).child(hover_layer("about-icon")).on_click(open_site.clone()).child(img("icon/icon-512.png").size(px(88.)).flex_shrink_0()))
+            .child(div().id("about-name").relative().mt(px(6.)).cursor_pointer().opacity(1. - 0.18 * lit("about-name")).child(hover_layer("about-name")).on_click(open_site).child(wordmark("Tabflip", 42., theme.link, cx)))
             .child(div().mt(px(4.)).text_size(px(12.5)).text_color(theme.muted_foreground).child(tf("Version {v}", &[("v", &current)])))
             .into_any_element();
-        let go = |id: &'static str, icon: &'static str, label: &'static str, url: String| small_pill(id, icon, label, Press::Quiet, false, &theme).h(px(28.)).on_click(move |_, _, _| sys::open_url(&url));
-        let pills = h_flex().w_full().justify_center().pt(px(4.)).gap(px(8.)).child(go("about-source", "icons/github.svg", "GitHub", site.clone())).child(go("about-notes", "icons/file-text.svg", t("Release Notes"), update::release_page(current))).child(small_pill("about-licenses", "icons/book-open.svg", t("Licenses"), Press::Quiet, false, &theme).h(px(28.)).on_click(|_, _, _| crate::licenses::show())).into_any_element();
+        let go = |id: &'static str, icon: &'static str, label: &'static str, url: String| small_pill(id, icon, label, Press::Quiet, false, &theme).h(px(28.)).on_click(move |_, _, cx| open(&url, cx));
+        let pills = h_flex().w_full().justify_center().pt(px(4.)).gap(px(8.)).child(go("about-source", "icons/github.svg", "GitHub", site.clone())).child(go("about-notes", "icons/file-text.svg", t("Release Notes"), update::release_page(current))).child(small_pill("about-licenses", "icons/book-open.svg", t("Licenses"), Press::Quiet, false, &theme).h(px(28.)).on_click(|_, _, cx| {
+            if !crate::licenses::show() {
+                controller::get(cx).update(cx, |c, cx| c.say(tf("Nothing here opens {what}.", &[("what", &"licenses.txt")]), cx));
+            }
+        })).into_any_element();
 
         let c = self.controller.read(cx);
         let auto_on = c.config.check_updates;
         let u = &c.update;
         // What a check found, or how far an install is. The version is on
         // the title card above, and a newer one on the button.
+        let mut why = None;
         let said: String = if u.installing {
             match u.progress {
                 Some((done, Some(total))) if total > 0 => tf("Downloading… {p}%", &[("p", &(done * 100 / total))]),
@@ -671,7 +874,8 @@ impl Settings {
             tf("The update did not go through: {e}", &[("e", &u.install_error)])
         } else if u.checking {
             String::new()
-        } else if u.failed {
+        } else if let Some(e) = &u.failed {
+            why = Some(e.clone());
             t("Could not reach GitHub.").into()
         } else if u.answered && u.available.is_none() {
             t("Up to date.").into()
@@ -679,25 +883,26 @@ impl Settings {
             String::new()
         };
         let (checking, installing, available) = (u.checking, u.installing, u.available.clone());
-        let clock = (!installing && (!said.is_empty() || available.is_some())).then(|| at_draw(&u.said));
+        let clock = (!installing && (!said.is_empty() || available.is_some())).then(|| at_draw(&u.said, NOTE_FOR));
         // Beside the row's name: the words, or the new release's notes
         // when nothing else is said. Progress stays while it goes on;
         // anything else passes (`passing`).
         let note = if !said.is_empty() {
-            Some(noted(said.into(), None))
+            Some(noted_why("update-why", said.into(), why.map(SharedString::from), None))
         } else {
             available.clone().map(|v| {
                 let url = update::release_page(&v);
-                let (ink, hover) = (theme.muted_foreground, theme.primary);
+                let (ink, notes_lit) = (theme.muted_foreground, lit("update-notes"));
                 div()
                     .id("update-notes")
+                    .relative()
                     .flex_shrink_0()
                     .cursor_pointer()
-                    .text_color(ink)
+                    .text_color(mix(ink, theme.link, notes_lit))
                     .text_decoration_1()
-                    .text_decoration_color(ink.opacity(0.6))
-                    .hover(move |s| s.text_color(hover).text_decoration_color(hover))
-                    .on_click(move |_, _, _| sys::open_url(&url))
+                    .text_decoration_color(mix(ink.opacity(0.6), theme.link, notes_lit))
+                    .child(hover_layer("update-notes"))
+                    .on_click(move |_, _, cx| open(&url, cx))
                     .child(t("Release notes"))
                     .into_any_element()
             })
@@ -707,12 +912,12 @@ impl Settings {
             None => note,
         };
         let button = match (available, installing) {
-            (Some(v), false) => pill("update-now", "icons/download.svg", tf("Update to {v}", &[("v", &v)]), Press::Primary, false, &theme).w(UPDATE_W).on_click(cx.listener(|this, _, window, cx| {
+            (Some(v), false) => choice_pill("update-now", "icons/download.svg", tf("Update to {v}", &[("v", &v)]), Press::Primary, false, &theme).w(UPDATE_W).on_click(cx.listener(|this, _, window, cx| {
                 swallow_click(window, cx);
                 this.controller.update(cx, |c, cx| c.install_update_now(cx));
             })),
-            (_, true) => pill("update-busy", "icons/download.svg", t("Updating…"), Press::Quiet, true, &theme).w(UPDATE_W),
-            (None, false) => pill("update-check", "icons/redo-2.svg", if checking { t("Checking…") } else { t("Check for updates") }, Press::Quiet, checking, &theme).w(UPDATE_W).when(!checking, |d| {
+            (_, true) => choice_pill("update-busy", "icons/download.svg", t("Updating…"), Press::Quiet, true, &theme).w(UPDATE_W),
+            (None, false) => choice_pill("update-check", "icons/refresh.svg", if checking { t("Checking…") } else { t("Check for updates") }, Press::Quiet, checking, &theme).w(UPDATE_W).when(!checking, |d| {
                 d.on_click(cx.listener(|this, _, window, cx| {
                     swallow_click(window, cx);
                     this.controller.update(cx, |c, cx| c.check_updates(false, cx));
@@ -720,14 +925,14 @@ impl Settings {
             }),
         }
         .into_any_element();
-        let auto = self.switch("update-auto", auto_on, Rc::new(|this, on, cx| this.controller.update(cx, |c, cx| c.set_check_updates(on, cx))), cx);
+        let auto = self.motion.switch("update-auto", auto_on, Rc::new(|this: &mut Self, on, _, cx| this.controller.update(cx, |c, cx| c.set_check_updates(on, cx))), cx);
         let updates = div().w_full().pt(px(12.)).child(group(None, vec![line_noted(t("Updates"), note, button, &theme), line(t("Check automatically"), None, auto, &theme)], &theme)).into_any_element();
         vec![group(None, vec![title], &theme), pills, updates]
     }
 
-    /// A note beside a row's name at this draw (`at_draw`): fading in or
-    /// out over `NOTE_FADE`. A frame is asked for when the stand or the
-    /// fade this draw started ends, since nothing else moves then.
+    /// A note at this draw (`at_draw`): fading in or out over `NOTE_FADE`. A
+    /// frame is asked for when the stand or the fade this draw started ends,
+    /// since nothing else moves then.
     fn passing(&self, id: &'static str, (out, wake): (bool, Option<Duration>), note: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         if let Some(wait) = wake {
             cx.spawn(async move |this, cx| {
@@ -736,180 +941,32 @@ impl Settings {
             })
             .detach();
         }
-        if out {
-            div().child(note).with_animation(ElementId::Name(format!("{id}-out").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(1. - t)).into_any_element()
-        } else {
-            div().child(note).with_animation(ElementId::Name(format!("{id}-in").into()), Animation::new(NOTE_FADE).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element()
+        let key = ElementId::Name(format!("{id}-{}", if out { "out" } else { "in" }).into());
+        // It may shrink, so words cut to the room there is end in an ellipsis.
+        div().min_w_0().child(note).with_animation(key, Animation::new(NOTE_FADE).with_easing(ease_out_quint()), move |d, t| d.opacity(if out { 1. - t } else { t })).into_any_element()
+    }
+
+    /// How many lines the shortcut's own takes at most, whatever it says, in
+    /// the language in use. That macOS keeps its ⌘Tab is a fault nobody
+    /// should meet, and makes its own room.
+    fn note_lines(&self, window: &Window) -> f32 {
+        let language = i18n::now();
+        if let Some((of, lines)) = self.lines.get().filter(|(of, _)| *of == language) {
+            let _ = of;
+            return lines;
         }
-    }
-
-    /// How something small stands at this draw, asked at every draw
-    /// whether it is there or not, so a change is seen as one: whether it
-    /// is coming, and the number of the change, while it moves; nothing
-    /// at rest. What was never drawn before is not played. One going is
-    /// drawn until its time is up, and once more then as nothing.
-    fn presence(&self, id: &str, on: bool, cx: &mut Context<Self>) -> Option<(bool, u32)> {
-        let mut all = self.presences.borrow_mut();
-        let now = Instant::now();
-        let p = all.entry(id.to_string()).or_insert_with(|| (on, now.checked_sub(TURN * 2).unwrap_or(now), 0));
-        if p.0 != on {
-            *p = (on, now, p.2 + 1);
-            if !on {
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(TURN + Duration::from_millis(20)).await;
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                })
-                .detach();
-            }
-        }
-        (p.2 > 0 && p.1.elapsed() < TURN).then_some((on, p.2))
-    }
-
-    /// Something that is always there but changes face with `state`
-    /// (Allow becoming Allowed): the new face fades in, once, when the
-    /// state changes (`presence`); the first sight plays nothing.
-    fn arrive(&self, id: &str, state: bool, el: Div, cx: &mut Context<Self>) -> AnyElement {
-        match self.presence(id, state, cx) {
-            Some((_, n)) => el.with_animation(ElementId::Name(format!("{id}-{n}").into()), Animation::new(TURN).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element(),
-            None => el.into_any_element(),
-        }
-    }
-
-    /// Something whose room stays, there or not: it runs only its
-    /// opacity, over a moment, when that changes (`presence`).
-    fn fade(&self, id: &str, on: bool, el: Div, cx: &mut Context<Self>) -> AnyElement {
-        match self.presence(id, on, cx) {
-            Some((coming, n)) => el.with_animation(ElementId::Name(format!("{id}-{n}").into()), Animation::new(TURN).with_easing(ease_out_quint()), move |d, t| d.opacity(if coming { t } else { 1. - t })).into_any_element(),
-            None => el.opacity(if on { 1. } else { 0. }).into_any_element(),
-        }
-    }
-
-    /// A switch, for what is on or off: a track that fills with the accent
-    /// and a knob that slides to its end, both over a moment as it turns.
-    /// A press anywhere on it turns it.
-    #[allow(clippy::type_complexity)]
-    fn switch(&self, id: &'static str, on: bool, turn: Rc<dyn Fn(&mut Self, bool, &mut Context<Self>)>, cx: &mut Context<Self>) -> AnyElement {
-        const W: f32 = 36.;
-        const H: f32 = 20.;
-        const KNOB: f32 = 16.;
-        const INSET: f32 = 2.;
-        let travel = W - KNOB - INSET * 2.;
-        let theme = cx.theme().clone();
-        let moving = self.presence(&format!("switch-{id}"), on, cx);
-        let at = move |t: f32| px(INSET + travel * t);
-        let fill = div().absolute().inset_0().rounded_full().bg(theme.primary);
-        let knob = div().absolute().top(px(INSET)).size(px(KNOB)).rounded_full().bg(gpui::white()).shadow_sm();
-        let (fill, knob) = match moving {
-            Some((coming, n)) => (
-                fill.with_animation(ElementId::Name(format!("switch-{id}-fill-{n}").into()), Animation::new(TURN).with_easing(ease_out_quint()), move |d, t| d.opacity(if coming { t } else { 1. - t })).into_any_element(),
-                knob.with_animation(ElementId::Name(format!("switch-{id}-knob-{n}").into()), Animation::new(TURN).with_easing(ease_out_quint()), move |d, t| d.left(at(if coming { t } else { 1. - t }))).into_any_element(),
-            ),
-            None => (fill.opacity(if on { 1. } else { 0. }).into_any_element(), knob.left(at(if on { 1. } else { 0. })).into_any_element()),
+        // The row less its padding, its gap and its control.
+        let room = f32::from(WINDOW_W - RAIL_W - PAGE_X * 2. - CONTROL_W) - 2. - 14. * 2. - 16.;
+        let wide = |words: &str| {
+            let run = TextRun { len: words.len(), font: font(".SystemUIFont"), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+            // A cap is wider than its sign, by as much as its padding.
+            let caps = words.chars().filter(|c| "⌘⌥⇧⌃".contains(*c)).count() as f32 * 9. + words.matches("Tab").count() as f32 * 9.;
+            f32::from(window.text_system().shape_line(words.to_string().into(), px(11.5), &[run], None).width) + caps
         };
-        div()
-            .id(SharedString::from(format!("switch-{id}")))
-            .relative()
-            .flex_shrink_0()
-            .w(px(W))
-            .h(px(H))
-            .rounded_full()
-            .bg(theme.switch)
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| {
-                swallow_click(window, cx);
-                turn(this, !on, cx)
-            }))
-            .child(fill)
-            .child(knob)
-            .into_any_element()
-    }
-
-    /// A choice among a few: the choices in a row on a muted track, the
-    /// chosen one on a raised plate that slides from the old choice to the
-    /// new one. The plate is placed from where each segment was drawn last
-    /// (`seg_bounds`); on the very first draw, before any segment has been
-    /// measured, the chosen segment paints its own plate, so nothing
-    /// flashes.
-    #[allow(clippy::type_complexity)]
-    fn segmented(&self, control: &'static str, options: Vec<(&'static str, &'static str)>, current: &'static str, on: Rc<dyn Fn(&mut Self, &'static str, &mut Context<Self>)>, cx: &mut Context<Self>) -> AnyElement {
-        const SLIDE: Duration = Duration::from_millis(220);
-        let (pad, seg_h, round) = (px(3.), px(22.), px(6.));
-        let theme = cx.theme().clone();
-        let dark = theme.mode.is_dark();
-        let track_bg = if dark { theme.tab_bar_segmented } else { theme.muted };
-        let plate_bg = if dark { theme.secondary_active } else { theme.popover };
-        let (from, to) = {
-            let mut st = self.seg_state.borrow_mut();
-            let e = st.entry(control).or_insert((current, current, None));
-            if e.1 != current {
-                e.0 = e.1;
-                e.1 = current;
-                e.2 = Some(Instant::now());
-            }
-            let sliding = e.2.is_some_and(|at| at.elapsed() < SLIDE + Duration::from_millis(80));
-            (if sliding { e.0 } else { e.1 }, e.1)
-        };
-        let (b_from, b_to) = {
-            let b = self.seg_bounds.borrow();
-            (b.get(&format!("{control}-{from}")).copied(), b.get(&format!("{control}-{to}")).copied())
-        };
-        let plate = match (b_from, b_to) {
-            (Some(a), Some(b)) => Some(div().absolute().rounded(round).bg(plate_bg).shadow_sm().with_animation(ElementId::Name(format!("{control}-plate-{to}").into()), Animation::new(SLIDE).with_easing(ease_out_quint()), move |d, t| {
-                let x = a.origin.x + (b.origin.x - a.origin.x) * t;
-                let w = a.size.width + (b.size.width - a.size.width) * t;
-                d.left(x).top(b.origin.y).w(w).h(b.size.height)
-            })),
-            _ => None,
-        };
-        let measured = plate.is_some();
-        let ids: Vec<String> = options.iter().map(|(k, _)| format!("{control}-{k}")).collect();
-        let seg_bounds = self.seg_bounds.clone();
-        let entity = cx.entity().downgrade();
-        let row = h_flex()
-            .gap(px(2.))
-            .flex_1()
-            .min_w_0()
-            // Where each segment landed, relative to the track. A change is
-            // noted and the next draw places the plate from it.
-            .on_children_prepainted(move |bounds, _, cx| {
-                let Some(first) = bounds.first() else { return };
-                let mut changed = false;
-                let mut map = seg_bounds.borrow_mut();
-                for (id, b) in ids.iter().zip(bounds.iter()) {
-                    let rel = Bounds { origin: point(b.origin.x - first.origin.x + pad, pad), size: b.size };
-                    if map.get(id) != Some(&rel) {
-                        map.insert(id.clone(), rel);
-                        changed = true;
-                    }
-                }
-                drop(map);
-                if changed {
-                    let _ = entity.update(cx, |_, cx| cx.notify());
-                }
-            })
-            .children(options.into_iter().map(|(key, label)| {
-                let active = key == current;
-                let on = on.clone();
-                h_flex()
-                    .id(SharedString::from(format!("{control}-{key}")))
-                    .h(seg_h)
-                    .px(px(11.))
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .rounded(round)
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .when(active && !measured, |d| d.bg(plate_bg).shadow_sm())
-                    .when(active, |d| d.font_weight(FontWeight::MEDIUM).text_color(theme.foreground))
-                    .when(!active, |d| d.text_color(theme.muted_foreground).hover(|s| s.text_color(theme.foreground)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        swallow_click(window, cx);
-                        on(this, key, cx)
-                    }))
-                    .child(label)
-            }));
-        h_flex().id(SharedString::from(format!("{control}-track"))).relative().w_full().p(pad).rounded(round + px(2.)).bg(track_bg).children(plate).child(row).into_any_element()
+        let said = [RECORDING, NO_TRUST, REPLACES, HOLD].into_iter().chain(Invalid::ALL.iter().map(|e| e.said()));
+        let lines = if said.map(|s| wide(t(s))).fold(0., f32::max) > room * 0.97 { 2. } else { 1. };
+        self.lines.set(Some((language, lines)));
+        lines
     }
 
     /// The field at General's title's right that opens the language's
@@ -919,140 +976,112 @@ impl Settings {
     fn language_field(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let language = self.controller.read(cx).config.language.clone();
-        let (icon, label) = match i18n::CHOICES.iter().find(|(c, _, _)| *c == language) {
-            Some((_, flag, letters)) => (None, format!("{flag}  {letters}")),
-            None => (Some("icons/globe.svg"), t("System").to_string()),
+        let (sign, label) = match i18n::CHOICES.iter().find(|(c, _, _)| *c == language) {
+            Some((_, flag, letters)) => (img(*flag).w(px(17.)).h(px(12.)).flex_shrink_0().into_any_element(), *letters),
+            None => (Icon::default().path("icons/globe.svg").with_size(px(14.)).text_color(theme.muted_foreground).into_any_element(), t("System")),
         };
-        let open = self.pick.is_some();
-        let over = theme.muted_foreground.opacity(0.16);
-        let at = self.pick_at.clone();
+        // As far from both ends as the list's mark is from its own, so the
+        // words sit in the middle.
+        let words = h_flex().flex_1().min_w_0().px(px(18.)).gap(px(7.)).items_center().justify_center().child(sign).child(div().min_w_0().truncate().child(label));
+        field("language", self.menus.is_open("language"), &self.language_at, words, &theme).on_click(cx.listener(|this, _, window, cx| this.toggle_language(window, cx))).into_any_element()
+    }
+
+    /// The field that opens the list of the apps, to say which stay out of
+    /// the switcher's: it names those that do.
+    fn left_out_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let names: Vec<String> = {
+            let ids = &self.controller.read(cx).config.left_out;
+            let mut names: Vec<String> = ids.iter().map(|id| sys::windows::app_name(id)).collect();
+            names.sort_by_key(|n| n.to_lowercase());
+            names
+        };
+        let none = names.is_empty();
+        let said: SharedString = if none { t("None").into() } else { names.join(", ").into() };
+        let whole = said.clone();
+        let words = div().flex_1().min_w_0().truncate().when(none, |d| d.text_color(theme.muted_foreground)).child(said);
         div()
-            .relative()
-            .w_full()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .w(CONTROL_W)
             .child(
-                h_flex()
-                    .id("language-trigger")
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .items_center()
-                    .rounded(px(8.))
-                    .bg(theme.muted)
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .when(open, |d| d.bg(over))
-                    .hover(move |s| s.bg(over))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        swallow_click(window, cx);
-                        this.toggle_pick(cx);
-                    }))
-                    .child(
-                        // As far from both ends as the list's mark is from
-                        // its own, so the words sit in the middle.
-                        h_flex().flex_1().min_w_0().px(px(18.)).gap(px(7.)).items_center().justify_center().children(icon.map(|icon| Icon::default().path(icon).with_size(px(14.)).text_color(theme.muted_foreground))).child(div().min_w_0().truncate().child(label)),
-                    )
-                    .child(div().absolute().right(px(10.)).top_0().bottom_0().flex().items_center().child(Icon::default().path("icons/chevrons-up-down.svg").with_size(px(13.)).text_color(theme.muted_foreground))),
+                field("left-out", self.menus.is_open("left-out"), &self.left_out_at, words, &theme)
+                    .when(!none, |d| d.managed_tooltip(move |window, cx| tip(whole.clone(), window, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_left_out(window, cx))),
             )
-            // Where the field is drawn, for the list to hang off it.
-            .child(canvas(move |b, _, _| *at.borrow_mut() = Some(b), |_, _, _, _| {}).absolute().inset_0())
             .into_any_element()
     }
 
-    /// A press on the language's field: the list opens, or, open, closes.
-    fn toggle_pick(&mut self, cx: &mut Context<Self>) {
-        if self.pick.is_some() {
-            return self.close_pick(cx);
-        }
-        self.pick_serial += 1;
-        self.pick_gone = None;
-        self.pick = Some(self.pick_serial);
-        cx.notify();
+    fn toggle_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = self.controller.read(cx).config.language.clone();
+        let system = Entry { id: "system".into(), sign: Sign::Icon("icons/globe.svg"), label: t("System").into(), chosen: language == "system", apart: false };
+        let others = i18n::CHOICES.iter().enumerate().map(|(i, (code, flag, letters))| Entry { id: (*code).into(), sign: Sign::Flag(flag), label: (*letters).into(), chosen: *code == language, apart: i == 0 });
+        let entries = std::iter::once(system).chain(others).collect();
+        self.toggle("language", self.language_at.get(), false, entries, window, cx);
     }
 
-    /// The list is put away: it fades where it was, taking no click.
-    fn close_pick(&mut self, cx: &mut Context<Self>) {
-        if let Some(serial) = self.pick.take() {
-            self.pick_gone = Some((serial, Instant::now()));
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(MENU_OUT + Duration::from_millis(20)).await;
-                let _ = this.update(cx, |this, cx| {
-                    if this.pick_gone.is_some_and(|(_, at)| at.elapsed() >= MENU_OUT) {
-                        this.pick_gone = None;
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        cx.notify();
-    }
-
-    /// The language's list, hanging under its field with its right edge
-    /// on the field's: System first, then each language by its flag and
-    /// letters, the one in use ticked. It comes in over a moment, rising
-    /// into place, and goes out fading, over a clear sheet any click puts
-    /// away.
-    fn render_pick(&self, serial: u32, gone: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let Some(by) = *self.pick_at.borrow() else { return div().into_any_element() };
-        let view = window.viewport_size();
-        let current = self.controller.read(cx).config.language.clone();
-        let dark = theme.mode.is_dark();
-        let lit = if dark { theme.foreground.opacity(0.11) } else { theme.list_hover };
-        let chosen = if dark { theme.foreground.opacity(0.06) } else { theme.muted };
-        let choices: Vec<(&'static str, String, bool)> = std::iter::once(("system", t("System").to_string(), false)).chain(i18n::CHOICES.iter().enumerate().map(|(ix, (code, flag, letters))| (*code, format!("{flag}  {letters}"), ix == 0))).collect();
-        let mut rows = v_flex().px(px(5.)).gap(px(2.));
-        for (ix, (code, name, rule)) in choices.into_iter().enumerate() {
-            let active = code == current;
-            if rule {
-                rows = rows.child(div().flex_shrink_0().h(px(1.)).mx(px(6.)).my(px(3.)).bg(theme.border));
+    /// The apps running that the list would have, and those left out already, running or not, by their names.
+    fn toggle_left_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut entries: Vec<Entry> = Vec::new();
+        if !self.menus.is_open("left-out") {
+            let out = self.controller.read(cx).config.left_out.clone();
+            let picture = |png: Option<Vec<u8>>| Sign::App(png.map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))));
+            for app in sys::windows::apps() {
+                // An app may run twice, and one with no bundle cannot be told apart from another.
+                if !app.bundle_id.is_empty() && entries.iter().all(|e| *e.id != *app.bundle_id) {
+                    entries.push(Entry { sign: picture(sys::windows::icon_png(app.pid, 34.)), chosen: out.contains(&app.bundle_id), id: app.bundle_id.into(), label: app.name.into(), apart: false });
+                }
             }
-            rows = rows.child(
-                h_flex()
-                    .id(("language-row", ix))
-                    .flex_shrink_0()
-                    .px(px(10.))
-                    .py(px(6.))
-                    .gap(px(6.))
-                    .items_center()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(chosen))
-                    .hover(move |s| s.bg(lit))
-                    .when(!gone, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_pick(cx);
-                            if !active {
-                                this.controller.update(cx, |c, cx| c.set_language(code, cx));
-                            }
-                        }))
-                    })
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(name))
-                    .when(active, |d| d.child(div().flex_1()).child(Icon::default().path("icons/check.svg").with_size(px(12.)).text_color(theme.primary))),
-            );
+            for id in out {
+                if entries.iter().all(|e| *e.id != *id) {
+                    entries.push(Entry { sign: picture(sys::windows::bundle_icon_png(&id, 34.)), label: sys::windows::app_name(&id).into(), id: id.into(), chosen: true, apart: false });
+                }
+            }
+            entries.sort_by_key(|e| e.label.to_lowercase());
         }
-        let rest = by.bottom() + px(6.);
-        let card = v_flex()
-            .id(("language-card", serial as usize))
-            .absolute()
-            .right(view.width - by.right())
-            .min_w(by.size.width)
-            .py(px(5.))
-            .rounded(px(12.))
-            .bg(theme.popover)
-            .border_1()
-            .border_color(theme.border)
-            .shadow(float_shadow(&theme))
-            .on_mouse_down(MouseButton::Left, |_, window, cx| swallow_click(window, cx))
-            .child(rows);
-        if gone {
-            let card = card.with_animation(ElementId::Name(format!("language-out-{serial}").into()), Animation::new(MENU_OUT), move |d, t| d.top(rest).opacity(1. - t));
-            return div().absolute().inset_0().child(card).into_any_element();
+        self.toggle("left-out", self.left_out_at.get(), true, entries, window, cx);
+    }
+
+    /// A press on a field: its list opens, or, open, closes. The list has the keyboard while it is open, and what had it before has it back.
+    fn toggle(&mut self, what: &'static str, at: Option<Bounds<Pixels>>, ticks: bool, entries: Vec<Entry>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menus.is_open(what) {
+            return self.close_menu(window, cx);
         }
-        let card = card.with_animation(ElementId::Name(format!("language-in-{serial}").into()), Animation::new(MENU_IN).with_easing(ease_out_quint()), move |d, t| d.top(rest - px(6.) * (1. - t)).opacity(t));
-        let shut = |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| this.close_pick(cx);
-        div().id("language-sheet").absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(shut)).on_mouse_down(MouseButton::Right, cx.listener(shut)).child(card).into_any_element()
+        let Some(at) = at else { return };
+        gpui_component::tooltip::hide_tooltips(window, cx);
+        self.before = window.focused(cx);
+        window.focus(&self.focus, cx);
+        self.menus.show(what, at, ticks, entries);
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(before) = self.before.take() {
+            window.focus(&before, cx);
+        }
+        self.menus.close(cx);
+    }
+
+    fn light(&mut self, to: Option<usize>, cx: &mut Context<Self>) {
+        if self.menus.light(to, false) {
+            cx.notify();
+        }
+    }
+
+    /// A row of the open list taken: a language, and the list goes; an app, on or off, and it stays.
+    fn pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = &mut self.menus.open else { return };
+        let ticks = menu.ticks;
+        let Some(e) = menu.entries.get_mut(i) else { return };
+        let (id, was) = (e.id.clone(), e.chosen);
+        if ticks {
+            e.chosen = !was;
+            self.controller.update(cx, |c, cx| c.leave_out(&id, !was, cx));
+            cx.notify();
+            return;
+        }
+        self.close_menu(window, cx);
+        if !was {
+            self.controller.update(cx, |c, cx| c.set_language(&id, cx));
+        }
     }
 
     /// A part of the window it can be dragged by, as a title bar is: the
@@ -1077,6 +1106,45 @@ impl Settings {
             }
         }))
     }
+}
+
+/// What the shortcut's own line says, by how it stands.
+const RECORDING: &str = i18n::phrase("Press the keys, or Esc to keep the old one.");
+const NO_TRUST: &str = i18n::phrase("Allow Accessibility below first.");
+const STUCK: &str = i18n::phrase("macOS kept its own ⌘Tab; try ⌥Tab.");
+const REPLACES: &str = i18n::phrase("Replaces the Mac's own ⌘Tab while Tabflip runs.");
+const HOLD: &str = i18n::phrase("Hold it, press again to move down, let go to switch.");
+
+/// A page opened, from a press that has no view of its own at hand.
+fn open(url: &str, cx: &mut App) {
+    controller::get(cx).update(cx, |c, cx| c.open(url, cx));
+}
+
+/// A field that drops a list: what is chosen, the mark of a list at its
+/// right, lit under the pointer and while its list is open. It notes where it
+/// is drawn, for the list to hang off it.
+fn field(id: &'static str, open: bool, at: &Rc<Cell<Option<Bounds<Pixels>>>>, words: Div, theme: &gpui_component::Theme) -> Stateful<Div> {
+    let at = at.clone();
+    let over = theme.muted_foreground.opacity(0.16);
+    let light = format!("field-{id}");
+    h_flex()
+        .id(id)
+        .relative()
+        .w_full()
+        .h(px(28.))
+        .px(px(10.))
+        .gap(px(8.))
+        .items_center()
+        .rounded(px(8.))
+        .bg(mix(theme.muted, over, lit(&light).max(crate::widgets::chosen(&light, open))))
+        .child(hover_layer(light))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        // A press on it is not a drag of the window's top.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(words)
+        .child(div().absolute().right(px(10.)).top_0().bottom_0().flex().items_center().child(Icon::default().path("icons/chevrons-up-down.svg").with_size(px(13.)).text_color(theme.muted_foreground)))
+        .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
 }
 
 /// A group of the settings: its name over it, small and quiet, in line
@@ -1132,21 +1200,21 @@ pub(crate) enum Said {
 }
 
 /// Where a note is at this draw, moved on (`Said`): it fades in as it is
-/// first drawn, stands `NOTE_FOR`, then fades out over `NOTE_FADE` from
+/// first drawn, stands `stay`, then fades out over `NOTE_FADE` from
 /// the first frame after that; none once it has gone. With it, whether
 /// it is fading out, and, at a draw that starts the stand or the fade,
 /// the wait after which to draw again (`Settings::passing`). The fade out is timed
 /// from the frame that starts it: the system wakes a timer of six
 /// seconds up to a tenth of its wait late, to gather wakeups, and a fade
 /// timed from the note's first drawing was cut to a frame or two.
-fn at_draw(said: &Cell<Said>) -> Option<(bool, Option<Duration>)> {
+fn at_draw(said: &Cell<Said>, stay: Duration) -> Option<(bool, Option<Duration>)> {
     let now = Instant::now();
     Some(match said.get() {
         Said::New => {
             said.set(Said::Since(now));
-            (false, Some(NOTE_FOR))
+            (false, Some(stay))
         }
-        Said::Since(t) if now.duration_since(t) < NOTE_FOR => (false, None),
+        Said::Since(t) if now.duration_since(t) < stay => (false, None),
         Said::Since(_) => {
             said.set(Said::Going(now));
             (true, Some(NOTE_FADE))
@@ -1180,17 +1248,15 @@ fn line_noted(title: &'static str, note: Option<AnyElement>, control: AnyElement
 }
 
 /// A note's words on one line, in `ink` when it is not the muted one;
-/// cut, its whole words are in its tooltip.
-fn noted(words: SharedString, ink: Option<Hsla>) -> AnyElement {
-    let whole = words.clone();
-    div()
-        .id(SharedString::from(format!("noted-{words}")))
-        .min_w_0()
-        .truncate()
-        .when_some(ink, |d, ink| d.text_color(ink))
-        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
-        .child(words)
-        .into_any_element()
+/// cut, its whole words are in its label.
+fn noted(id: &'static str, words: SharedString, ink: Option<Hsla>) -> AnyElement {
+    noted_why(id, words, None, ink)
+}
+
+/// The same with a reason, which its label gives in their place.
+fn noted_why(id: &'static str, words: SharedString, why: Option<SharedString>, ink: Option<Hsla>) -> AnyElement {
+    let whole = why.unwrap_or_else(|| words.clone());
+    div().id(id).min_w_0().truncate().when_some(ink, |d, ink| d.text_color(ink)).managed_tooltip(move |window, cx| tip(whole.clone(), window, cx)).child(words).into_any_element()
 }
 
 /// A sentence with things that are not words in it (links), in the

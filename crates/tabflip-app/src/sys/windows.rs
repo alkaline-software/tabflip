@@ -1,5 +1,6 @@
-//! The windows to switch between: every app's windows on this Space, and
-//! the ones minimized or hidden with their app.
+//! The windows to switch between: every app's windows on this Space, the
+//! ones minimized or hidden with their app, and, as the system's ⌘Tab has
+//! them, the apps with none of these.
 //!
 //! The apps are the ones the Dock shows (a regular activation policy). Each
 //! is asked through Accessibility for its windows, their titles and
@@ -13,8 +14,19 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 
 use super::ax::Element;
 
+/// What makes a row the same one in the next look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Is {
+    Window(u32),
+    /// A window with no number, by its place among its app's.
+    Unnumbered(i32, usize),
+    App(i32),
+}
+
+/// A row of the list: a window, or an app with none (`alone`).
 #[derive(Clone)]
 pub struct Window {
+    pub is: Is,
     pub pid: i32,
     pub id: Option<u32>,
     pub title: String,
@@ -22,7 +34,16 @@ pub struct Window {
     pub bundle_id: String,
     pub minimized: bool,
     pub app_hidden: bool,
-    pub element: Element,
+    pub alone: bool,
+    /// None for an app alone, and for Tabflip's own window.
+    pub element: Option<Element>,
+}
+
+impl Window {
+    /// An app with no window to show.
+    pub fn alone(app: &App) -> Self {
+        Self { is: Is::App(app.pid), pid: app.pid, id: None, title: String::new(), app_name: app.name.clone(), bundle_id: app.bundle_id.clone(), minimized: false, app_hidden: app.hidden, alone: true, element: None }
+    }
 }
 
 /// The apps to ask, read on the main thread.
@@ -34,13 +55,18 @@ pub struct App {
     pub hidden: bool,
 }
 
+/// The apps the Dock shows. A probe copy has those `TABFLIP_ONLY` names, by
+/// their bundle ids with commas between, so a round is tried on windows made
+/// for it and never on the person's.
 pub fn apps() -> Vec<App> {
     let me = std::process::id() as i32;
+    let only = super::switcher::lets_be().then(|| std::env::var("TABFLIP_ONLY").ok()).flatten();
     let workspace = NSWorkspace::sharedWorkspace();
     workspace
         .runningApplications()
         .iter()
         .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular && a.processIdentifier() != me && !a.isTerminated())
+        .filter(|a| only.as_ref().is_none_or(|only| a.bundleIdentifier().is_some_and(|id| only.split(',').any(|o| o == id.to_string()))))
         .map(|a| App {
             pid: a.processIdentifier(),
             name: a.localizedName().map(|s| s.to_string()).unwrap_or_default(),
@@ -51,20 +77,30 @@ pub fn apps() -> Vec<App> {
 }
 
 /// Every window of `apps` worth switching to, in the order the apps
-/// list them. Each app is asked on a thread of its own, so the whole takes
-/// as long as the slowest app, and no app longer than the quarter-second
-/// limit per question. Off the main thread.
-pub fn list(apps: &[App], on_screen: &[u32]) -> Vec<Window> {
+/// list them, and the apps that did not answer: one that hangs, or is held by
+/// a motion of its own, has the windows it had. Each app is asked on a thread
+/// of its own, so the whole takes as long as the slowest app, and no app
+/// longer than the quarter-second limit per question. `held` are windows that
+/// stay whatever the window server says of them: one just shown again is not
+/// on its list for a moment. Off the main thread.
+pub fn list(apps: &[App], on_screen: &[u32], held: &[u32]) -> (Vec<Window>, Vec<i32>) {
+    let (mut windows, mut silent) = (Vec::new(), Vec::new());
     std::thread::scope(|scope| {
-        let asked: Vec<_> = apps.iter().map(|app| scope.spawn(move || app_windows(app, on_screen))).collect();
-        asked.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
-    })
+        let asked: Vec<_> = apps.iter().map(|app| (app.pid, scope.spawn(move || app_windows(app, on_screen, held)))).collect();
+        for (pid, answer) in asked {
+            match answer.join().ok().flatten() {
+                Some(of) => windows.extend(of),
+                None => silent.push(pid),
+            }
+        }
+    });
+    (windows, silent)
 }
 
-fn app_windows(app: &App, on_screen: &[u32]) -> Vec<Window> {
+fn app_windows(app: &App, on_screen: &[u32], held: &[u32]) -> Option<Vec<Window>> {
     let mut out = Vec::new();
-    let Some(el) = Element::app(app.pid) else { return out };
-    for w in el.elements("AXWindows") {
+    let Some(el) = Element::app(app.pid) else { return Some(out) };
+    for (nth, w) in el.windows()?.into_iter().enumerate() {
         if w.string("AXRole").as_deref() != Some("AXWindow") {
             continue;
         }
@@ -78,13 +114,14 @@ fn app_windows(app: &App, on_screen: &[u32]) -> Vec<Window> {
         let minimized = w.bool("AXMinimized").unwrap_or(false);
         let id = w.window_id();
         // A window neither on screen nor put away is on another Space.
-        let here = id.is_some_and(|n| on_screen.contains(&n));
+        let here = id.is_some_and(|n| on_screen.contains(&n) || held.contains(&n));
         if !(here || minimized || app.hidden) {
             continue;
         }
-        out.push(Window { pid: app.pid, id, title, app_name: app.name.clone(), bundle_id: app.bundle_id.clone(), minimized, app_hidden: app.hidden, element: w });
+        let is = id.map_or(Is::Unnumbered(app.pid, nth), Is::Window);
+        out.push(Window { is, pid: app.pid, id, title, app_name: app.name.clone(), bundle_id: app.bundle_id.clone(), minimized, app_hidden: app.hidden, alone: false, element: Some(w) });
     }
-    out
+    Some(out)
 }
 
 /// The numbers of the ordinary windows on screen, front to back.
@@ -119,6 +156,11 @@ pub fn on_screen() -> Vec<u32> {
     out
 }
 
+/// The app in front, by its process.
+pub fn front() -> Option<i32> {
+    NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| a.processIdentifier())
+}
+
 /// The focused window's number in the app in front: what the switcher remembers as just used. An Accessibility question, so it is asked off the main thread: the app in front may be the one that hangs.
 pub fn focused() -> Option<u32> {
     let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
@@ -139,6 +181,18 @@ pub fn bundle_icon_png(bundle_id: &str, px: f64) -> Option<Vec<u8>> {
     let url = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
     let path = url.path()?;
     png(&workspace.iconForFile(&path), px)
+}
+
+/// An installed app's name by its bundle id, running or not, as the Finder
+/// shows it; the id itself where the Mac has no such app now.
+pub fn app_name(bundle_id: &str) -> String {
+    let id = NSString::from_str(bundle_id);
+    if let Some(name) = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).firstObject().and_then(|a| a.localizedName()) {
+        return name.to_string();
+    }
+    let workspace = NSWorkspace::sharedWorkspace();
+    let path = workspace.URLForApplicationWithBundleIdentifier(&id).and_then(|url| url.path());
+    path.map(|p| objc2_foundation::NSFileManager::defaultManager().displayNameAtPath(&p).to_string().trim_end_matches(".app").to_string()).unwrap_or_else(|| bundle_id.to_string())
 }
 
 fn png(image: &objc2_app_kit::NSImage, px: f64) -> Option<Vec<u8>> {

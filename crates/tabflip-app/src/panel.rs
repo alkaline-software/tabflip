@@ -1,20 +1,27 @@
 //! The list: a small stack of rows, each an app's icon, a word or two for
-//! the window and the app's name, dim. It is a window of its own that is
-//! kept for the app's life, put away between rounds, and never takes the
-//! keyboard: the tap brings the keys.
+//! the window and the app's name, dim; an app with no window is its name
+//! alone, dim. It is a window of its own that is kept for the app's life,
+//! put away between rounds, and never takes the keyboard: the tap brings the
+//! keys.
 //!
-//! It fades in where it is and slides its highlight from row to row, each
-//! an animation on gpui's clock. On the way out it fades over the window
-//! just picked, and is put away once a fully clear frame has been drawn,
-//! so the next round never shows the last one's rows for a frame.
+//! It fades in where it is and slides its highlight from row to row, each by
+//! where the clock stands. On the way out it fades over the window just
+//! picked, and is put away once a fully clear frame has been drawn, so the
+//! next round never shows the last one's rows for a frame. A row that goes
+//! while the list is up (a window closed from it) shrinks and fades, and
+//! those under it rise into its place.
 
-use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_component::scroll::ScrollableElement as _;
 
-use crate::controller::{self, Controller};
+use crate::controller::{self, Controller, Row};
+use crate::scroll::{self, Scrollers};
+use crate::sys::windows::Is;
+use crate::widgets::{self, mix, next_frame, run, Glide, Motion, FOLD_ANIM};
 
 // The measures at Small; Medium and Large scale every one of them
 // (`look::Size::scale`). The margin, room for the shadow, does not scale.
@@ -33,26 +40,68 @@ const SLIDE: Duration = Duration::from_millis(150);
 /// list by that much.
 const EDGE: f32 = 1.;
 const HOVER_AFTER: Duration = Duration::from_millis(250);
+/// How strong a row stands that was asked to go and has not gone.
+const ASKED: f32 = 0.45;
 
 pub struct Panel {
     controller: Entity<Controller>,
     shown: Instant,
     leaving: Option<Instant>,
-    /// Which showing this is, for the animations' keys.
-    showing: u64,
     /// Counted at each readying and showing, so a put-away from an earlier round does not hide a later one.
     turn: u64,
-    /// The highlight's slides, counted, so each plays once on gpui's
-    /// clock; where the one under way started, and where the highlight
-    /// is drawn now, which the next slide starts from.
-    slide: u32,
-    slide_from: f32,
-    at: Rc<Cell<f32>>,
-    last_selected: Option<usize>,
+    /// The row the highlight is on, where it was drawn last, and how far it
+    /// still is from that row: a slide cut short by the next key goes on
+    /// from there.
+    on: Option<Is>,
+    at: f32,
+    off: Glide,
+    /// The rows that went, by the count of their going, and how much of them is left.
+    went: u32,
+    left: Glide,
+    /// What was drawn last, for the list to go as it was: the next round's
+    /// rows may be in before it has gone.
+    seen: Drawn,
+    motion: Motion,
     scroll: ScrollHandle,
+    scrollers: Rc<Scrollers>,
     /// The size the list was shown at: kept for the round, so a change in
-    /// Settings takes effect from the next one.
+    /// Settings takes effect from the next one. And how many rows it has room for.
     scale: f32,
+    room: usize,
+}
+
+/// The rows, whether each is on its way out, and the one chosen.
+#[derive(Clone, Default)]
+struct Drawn {
+    rows: Rc<Vec<Row>>,
+    going: Option<Rc<Vec<(Row, bool)>>>,
+    selected: Option<usize>,
+}
+
+/// A row as it is drawn: which it is of those that stay, its top and its height.
+struct Line<'a> {
+    row: &'a Row,
+    ix: Option<usize>,
+    top: f32,
+    high: f32,
+}
+
+impl Drawn {
+    /// Every row with its place, `left` of those on their way out.
+    fn lines(&self, row_h: f32, left: f32) -> Vec<Line<'_>> {
+        let (mut top, mut ix) = (0., 0);
+        let mut line = |row, going: bool| {
+            let high = if going { row_h * left } else { row_h };
+            let line = Line { row, ix: (!going).then_some(ix), top, high };
+            top += high;
+            ix += usize::from(!going);
+            line
+        };
+        match &self.going {
+            Some(all) => all.iter().map(|(row, going)| line(row, *going)).collect(),
+            None => self.rows.iter().map(|row| line(row, false)).collect(),
+        }
+    }
 }
 
 pub fn open(controller: Entity<Controller>, cx: &mut App) -> Option<WindowHandle<Panel>> {
@@ -86,7 +135,23 @@ pub fn open(controller: Entity<Controller>, cx: &mut App) -> Option<WindowHandle
                     }
                 })
                 .detach();
-                Panel { controller, shown: now, leaving: Some(now), showing: 0, turn: 0, slide: 0, slide_from: 0., at: Rc::default(), last_selected: None, scroll: ScrollHandle::new(), scale: 1. }
+                Panel {
+                    controller,
+                    shown: now,
+                    leaving: Some(now),
+                    turn: 0,
+                    on: None,
+                    at: 0.,
+                    off: Glide::rest(0., SLIDE),
+                    went: 0,
+                    left: Glide::rest(0., FOLD_ANIM),
+                    seen: Drawn::default(),
+                    motion: Motion::default(),
+                    scroll: ScrollHandle::new(),
+                    scrollers: Rc::default(),
+                    scale: 1.,
+                    room: 1,
+                }
             })
         },
     )
@@ -100,20 +165,31 @@ impl Panel {
         crate::sys::ready_panel(window);
     }
 
+    fn high(&self, rows: usize) -> f32 {
+        rows as f32 * ROW_H * self.scale + 2. * (PAD * self.scale + MARGIN + EDGE)
+    }
+
+    /// The most rows in sight at once: seven tenths of the screen.
+    fn most(&self) -> usize {
+        ((crate::sys::screen_height() as f32 * 0.7 - 2. * PAD * self.scale) / (ROW_H * self.scale)).floor().max(1.) as usize
+    }
+
     /// Shown for a round with `rows` rows, sized to them.
     pub fn appear(&mut self, rows: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.scale = self.controller.read(cx).config.size().scale();
-        let (row_h, pad, width) = (ROW_H * self.scale, PAD * self.scale, WIDTH * self.scale);
-        let most = ((crate::sys::screen_height() as f32 * 0.7 - 2. * pad) / row_h).floor().max(1.) as usize;
-        let height = rows.clamp(1, most) as f32 * row_h + 2. * (pad + MARGIN + EDGE);
-        self.showing += 1;
+        let c = self.controller.read(cx);
+        self.scale = c.config.size().scale();
+        self.went = c.going.serial;
+        self.room = rows.clamp(1, self.most());
+        let height = self.high(self.room);
         self.turn += 1;
         self.shown = Instant::now();
         self.leaving = None;
-        self.last_selected = None;
+        self.on = None;
+        self.left = Glide::rest(0., FOLD_ANIM);
+        self.motion = Motion::default();
         // From the top, whatever the last round left.
         self.scroll.set_offset(point(px(0.), px(0.)));
-        crate::sys::show_panel(window, (width + 2. * (MARGIN + EDGE)) as f64, height as f64);
+        crate::sys::show_panel(window, (WIDTH * self.scale + 2. * (MARGIN + EDGE)) as f64, height as f64);
         // gpui hears of a resize through an update of this window, which
         // is the one being updated now, so it would never hear of it: the
         // list would be drawn at the size it was opened with, one row.
@@ -122,9 +198,40 @@ impl Panel {
         cx.notify();
     }
 
+    /// The window's room for the rows there are now, its top staying where it is: at once for more of them, and once the ones that went have gone for fewer.
+    pub fn refit(&mut self, rows: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leaving.is_some() {
+            return;
+        }
+        // The foot of the screen is not passed, nor the most a list is.
+        let under = ((crate::sys::room_under(window) as f32 - 2. * (MARGIN + PAD * self.scale + EDGE)) / (ROW_H * self.scale)).floor().max(1.) as usize;
+        let room = rows.clamp(1, self.most().min(under).max(self.room));
+        if room > self.room {
+            self.room = room;
+            crate::sys::resize_panel(window, self.high(room) as f64);
+            window.bounds_changed(cx);
+            cx.notify();
+        } else if room < self.room {
+            let turn = self.turn;
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(FOLD_ANIM + Duration::from_millis(30)).await;
+                let _ = this.update_in(cx, |p, window, cx| {
+                    let rows = p.controller.read(cx).rows.len();
+                    if p.turn == turn && p.leaving.is_none() && rows.max(1) < p.room {
+                        p.room = rows.max(1);
+                        crate::sys::resize_panel(window, p.high(p.room) as f64);
+                        window.bounds_changed(cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     /// Gone from the screen: its fade out is over, or it never came in.
     fn put_away(&self) -> bool {
-        self.leaving.is_some_and(|at| at.elapsed() > LEAVE)
+        self.leaving.is_some_and(|at| !run(at, LEAVE).1)
     }
 
     /// The round is over: a list that showed fades out and is put away once a clear frame is drawn; one only readied, clear already, is put away once any fade of the round before is over.
@@ -148,6 +255,23 @@ impl Panel {
             });
         })
         .detach();
+    }
+
+    /// The highlight's top at this frame, on its way to the chosen row. It sets off from where it was drawn last. With rows going from under it, it keeps their pace: the row that takes its place rises to it, and it stands still.
+    fn plate(&mut self, on: Is, top: f32) -> f32 {
+        if self.on != Some(on) {
+            self.off = match self.on {
+                None => Glide::rest(0., SLIDE),
+                Some(_) if !self.left.done() => Glide::going(self.at - top, 0., FOLD_ANIM),
+                Some(_) => Glide::going(self.at - top, 0., SLIDE).soft(),
+            };
+            self.on = Some(on);
+        }
+        self.at = top + self.off.now();
+        if probe().frame_log && !self.off.done() {
+            crate::sys::log(format_args!("frame slide y={:.1}", self.at));
+        }
+        self.at
     }
 }
 
@@ -177,93 +301,139 @@ fn colors(window: &Window, highlight: &str) -> Colors {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        widgets::drawing(window, cx);
+        self.scrollers.begin();
         // Put away, or readied for a round and not yet shown: nothing at all, so the window is clear whenever it is on screen without its list.
         if self.put_away() {
             return div().into_any_element();
         }
-        let c = self.controller.read(cx);
-        let selected = c.selected();
-        let rows = c.rows.clone();
-        let highlight = c.config.highlight().to_string();
         let k = self.scale;
         let row_h = ROW_H * k;
-
-        if selected != self.last_selected {
-            if let Some(s) = selected {
-                // From where the highlight is drawn now, so a slide cut
-                // short by the next key goes on from there.
-                self.slide_from = match self.last_selected {
-                    Some(_) => self.at.get(),
-                    None => s as f32 * row_h,
-                };
-                self.slide += 1;
-                self.scroll.scroll_to_item(s);
+        let c = self.controller.read(cx);
+        if self.leaving.is_none() {
+            if self.went != c.going.serial {
+                self.went = c.going.serial;
+                self.left = Glide::going(1., 0., FOLD_ANIM);
             }
-            self.last_selected = selected;
+            let going = (!self.left.done()).then(|| c.going.rows.clone());
+            self.seen = Drawn { rows: c.rows.clone(), going, selected: c.selected() };
         }
-        let colors = colors(window, &highlight);
-        let controller = self.controller.clone();
-        // The highlight, one plate under the rows, sliding from the row it
-        // was on to the one chosen, on gpui's clock, once a slide. The rows
-        // are drawn inside the same animation, so each row's words take the
-        // plate's color exactly as far as the plate covers it: with the
-        // color flipping at the key, the chosen row's words went white on
-        // the light ground before the plate arrived, and vanished.
-        let (from, to, at) = (self.slide_from, selected.unwrap_or(0) as f32 * row_h, self.at.clone());
+        let asked = c.asked.clone();
+        let colors = colors(window, c.config.highlight());
+        let seen = self.seen.clone();
+        let lines = seen.lines(row_h, self.left.now());
+        let total = lines.last().map_or(0., |l| l.top + l.high);
+        let room = self.room as f32 * row_h;
+
+        let chosen = seen.selected.and_then(|s| lines.iter().find(|l| l.ix == Some(s)));
+        let plate = chosen.map(|l| {
+            if self.on != Some(l.row.is) {
+                // Its place once all is still, in sight.
+                self.reveal(seen.selected.unwrap_or(0) as f32 * row_h, row_h, room);
+            }
+            self.plate(l.row.is, l.top)
+        });
+
+        // Only the rows in sight are built, with one to spare at either end.
+        let from = -f32::from(self.scroll.offset().y);
         let shown = self.shown;
-        let list = div()
-            .id("rows")
-            .relative()
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .with_animation(ElementId::Name(format!("highlight-{}", self.slide).into()), Animation::new(SLIDE).with_easing(slide_ease), move |d, t| {
-                let y = from + (to - from) * t;
-                at.set(y);
-                if probe().frame_log {
-                    crate::sys::log(format_args!("frame slide t={t:.3} y={y:.1}"));
-                }
-                let plate = selected.map(|_| div().absolute().left_0().right_0().top(px(y)).h(px(row_h)).rounded(px(7. * k)).bg(colors.pick));
-                d.children(plate).children(rows.iter().cloned().enumerate().map(|(i, row)| {
-                    // How much of this row the plate covers now.
-                    let (top, bottom) = (i as f32 * row_h, (i + 1) as f32 * row_h);
-                    let covered = if selected.is_some() { ((y + row_h).min(bottom) - y.max(top)).max(0.) / row_h } else { 0. };
-                    let (hover, click) = (controller.clone(), controller.clone());
-                    div()
-                        .id(i)
-                        .relative()
-                        .h(px(row_h))
-                        .flex()
-                        .items_center()
-                        .gap(px(8. * k))
-                        .px(px(9. * k))
+        let rows: Vec<AnyElement> = lines
+            .iter()
+            .filter(|l| l.top + l.high > from - row_h && l.top < from + room + row_h)
+            .map(|l| {
+                // How much of this row the plate covers now: its words take
+                // the plate's color exactly as far, and never stand white on
+                // the light ground before the plate is under them.
+                let covered = plate.map_or(0., |y| ((y + row_h).min(l.top + l.high) - y.max(l.top)).max(0.) / row_h);
+                let wanted = asked.contains(&l.row.is);
+                let pale = self.motion.amount(&format!("{:?}", l.row.is), wanted, cx);
+                let strength = 1. - (1. - ASKED) * pale.unwrap_or(if wanted { 1. } else { 0. });
+                let name = mix(if l.row.alone { colors.dim } else { colors.text }, colors.pick_text, covered);
+                div()
+                    .id(ElementId::Name(format!("{:?}", l.row.is).into()))
+                    .absolute()
+                    .top(px(l.top))
+                    .left_0()
+                    .right_0()
+                    .h(px(l.high))
+                    .overflow_hidden()
+                    .opacity(if l.ix.is_some() { strength } else { strength * l.high / row_h })
+                    .flex()
+                    .items_center()
+                    .gap(px(8. * k))
+                    .px(px(9. * k))
+                    .when_some(l.ix.filter(|_| self.leaving.is_none()), |d, i| {
                         // The panel can open under a pointer at rest, and the
                         // system says the pointer moved as it does; only a move
                         // made after it is in counts.
-                        .on_mouse_move(move |_, _, cx| {
+                        d.on_mouse_move(cx.listener(move |p, _, _, cx| {
                             if shown.elapsed() > HOVER_AFTER {
-                                hover.update(cx, |c, cx| c.hover(i, cx));
+                                p.controller.update(cx, |c, cx| c.hover(i, cx));
                             }
-                        })
-                        .on_click(move |_, _, cx| click.update(cx, |c, cx| c.click(i, cx)))
-                        .child(match row.icon {
-                            Some(icon) => img(icon).size(px(16. * k)).flex_shrink_0().into_any_element(),
-                            None => div().size(px(16. * k)).flex_shrink_0().into_any_element(),
-                        })
-                        .child(div().flex_shrink_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13. * k)).text_color(mix(colors.text, colors.pick_text, covered)).child(row.label))
-                        .child(div().ml_auto().flex_shrink_0().max_w(px(110. * k)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11. * k)).text_color(mix(colors.dim, colors.pick_text.opacity(0.75), covered)).child(row.app))
-                }))
-            });
+                        }))
+                        .on_click(cx.listener(move |p, _, _, cx| p.controller.update(cx, |c, cx| c.click(i, cx))))
+                    })
+                    .child(match &l.row.icon {
+                        Some(icon) => img(icon.clone()).size(px(16. * k)).flex_shrink_0().into_any_element(),
+                        None => div().size(px(16. * k)).flex_shrink_0().into_any_element(),
+                    })
+                    .child(div().flex_shrink_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13. * k)).text_color(name).child(l.row.label.clone()))
+                    .when(!l.row.alone, |d| d.child(div().ml_auto().flex_shrink_0().max_w(px(110. * k)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11. * k)).text_color(mix(colors.dim, colors.pick_text.opacity(0.75), covered)).child(l.row.app.clone())))
+                    .when(pale.is_some(), |d| d.child(next_frame()))
+                    .into_any_element()
+            })
+            .collect();
+        self.scrollers.name(&self.scroll);
+        let plate = plate.map(|y| div().absolute().left_0().right_0().top(px(y)).h(px(row_h)).rounded(px(7. * k)).bg(colors.pick));
+        let list = div().relative().size_full().child(
+            div().id("rows").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(div().relative().w_full().h(px(total)).children(plate).children(rows)),
+        );
+        let list = if total > room + 0.5 { list.vertical_scrollbar(&self.scroll).into_any_element() } else { list.into_any_element() };
 
         // The stack fades in where it is, drifting a few points down into
-        // place, and fades out where it is; each on gpui's clock, once a
-        // round.
-        let stack = div().size_full().p(px(PAD * k)).rounded(px(12. * k)).bg(colors.ground).border_1().border_color(colors.edge).shadow_lg().overflow_hidden().child(list);
-        let stack = match self.leaving {
-            Some(_) => stack.with_animation(ElementId::Name(format!("out-{}", self.showing).into()), Animation::new(LEAVE).with_easing(ease_out_quint()), |d, t| d.opacity(1. - t)).into_any_element(),
-            None => stack.with_animation(ElementId::Name(format!("in-{}", self.showing).into()), Animation::new(ENTER).with_easing(ease_out_quint()), |d, t| d.opacity(t).mt(px(-6. * (1. - t)))).into_any_element(),
+        // place, and fades out where it is.
+        let (there, drift, moving) = match self.leaving {
+            Some(at) => {
+                let (t, on) = run(at, LEAVE);
+                (1. - t, 0., on)
+            }
+            None => {
+                let (t, on) = run(self.shown, ENTER);
+                (t, -6. * (1. - t), on)
+            }
         };
-        div().size_full().p(px(MARGIN)).font_family(".SystemUIFont").child(stack).into_any_element()
+        let moving = moving || !self.off.done() || !self.left.done();
+        let stack = div()
+            .w_full()
+            .h(px(total.min(room) + 2. * (PAD * k + EDGE)))
+            .mt(px(drift))
+            .opacity(there)
+            .p(px(PAD * k))
+            .rounded(px(12. * k))
+            .bg(colors.ground)
+            .border_1()
+            .border_color(colors.edge)
+            .shadow_lg()
+            .overflow_hidden()
+            .child(list);
+        div()
+            .relative()
+            .size_full()
+            .p(px(MARGIN))
+            .font_family(".SystemUIFont")
+            .child(scroll::router(&self.scrollers, cx.entity_id()))
+            .child(stack)
+            .when(moving, |d| d.child(next_frame()))
+            .into_any_element()
+    }
+}
+
+impl Panel {
+    /// Scrolled as little as brings a row's place into the list's room, which is known before anything is laid out.
+    fn reveal(&self, top: f32, row_h: f32, room: f32) {
+        let from = -f32::from(self.scroll.offset().y);
+        let to = if top < from { top } else if top + row_h > from + room { top + row_h - room } else { return };
+        self.scroll.set_offset(point(px(0.), px(-to)));
     }
 }
 
@@ -285,19 +455,6 @@ fn probe() -> &'static Probe {
         },
         frame_log: std::env::var_os("TABFLIP_FRAME_LOG").is_some(),
     })
-}
-
-/// The highlight's slide eases out as a cubic: the quint every other
-/// motion uses did most of a 150 ms slide in its first 40, and the plate
-/// read as a jump with one smeared frame.
-fn slide_ease(t: f32) -> f32 {
-    1. - (1. - t).powi(3)
-}
-
-/// `a` toward `b` by `t`: the rows' inks are grays and whites, whose
-/// lightness and alpha mix straight.
-fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
-    Hsla { h: a.h + (b.h - a.h) * t, s: a.s + (b.s - a.s) * t, l: a.l + (b.l - a.l) * t, a: a.a + (b.a - a.a) * t }
 }
 
 /// The panel's window, opened once.

@@ -5,6 +5,7 @@ How to look at a state of the list or of Settings from a script, without the per
 ## Rules
 
 - Probe with a copy of its own, never the copy the person is using: `TABFLIP_HOME` at a scratch folder. A copy with its own home ends no other Tabflip at launch (`docs/platform.md`, One Tabflip at a time).
+- **A probe copy leaves the Mac alone** (`docs/platform.md`, Rules): it never takes ⌘Tab or a key, and acts on no window but those of the apps `TABFLIP_ONLY` names, which are apps made for the trying. Never start a build of ours on the person's Mac without a `TABFLIP_HOME`: it would end their Tabflip and take the shortcut.
 - None of the probes needs a permission: a process may take a picture of its own windows without Screen Recording access, and the list's sample rows need no Accessibility.
 - Say what was checked and what was not. A synthetic click does not reach a click handler in a background window, so a picture of the state a click leads to does not show the click works. A key the person presses goes through the tap, which a probe copy without Accessibility does not have.
 
@@ -25,12 +26,37 @@ TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=customize TABFLIP_GO="dark" TABFLIP
 | `TABFLIP_GO` | steps before the picture, `;` between, a moment apart (`settings::go`) |
 | `TABFLIP_APPEARANCE` | `light` or `dark` for the list, in place of the system's |
 | `TABFLIP_LANG` | a language's code (`fr`, `de`, `zh-Hans`), in place of the system's |
+| `TABFLIP_LIST` | steps for the list with no window open, then quit: `demo` (sample rows, two of them apps with no window), `next`, `asked`, `gone` (the chosen row leaves), `end`; and on the windows of the apps in `TABFLIP_ONLY`, `press:<key>` as the tap tells it (`tab`, `back`, `esc`, `return`, `q`, `h`, `w`, `m`) and `print` (the rows as they stand) |
+| `TABFLIP_ONLY` | the only apps a probe's round sees and acts on, by bundle id, commas between |
+| `TABFLIP_ROWS` | how many sample rows |
 | `TABFLIP_DEMO_LOOP` | a folder: the list shown and put away four times, as rounds are, two rows down each round, writing `demo0.png`… there |
 | `TABFLIP_FRAME_LOG` | each frame of the highlight's slide written to the dev log with its time |
 
-`TABFLIP_GO` steps: `dark`, `light`; `pick:language` (the language's list open); `language:<code>`; `section:<key>`; `untrusted` and `asked` (Accessibility not given, before and after one Allow); `record` (the shortcut's field waiting for keys); `check` (a check for updates, as the button asks for one, over the network); `unreachable` (a check that could not reach GitHub); `newer` (a newer version found: About's dot and the Update button; nothing is fetched); `downloading` (its download under way).
+`TABFLIP_GO` and `TABFLIP_LIST` take `wait=<ms>` and `shot=<path>` (a picture there and then) among their steps. `TABFLIP_GO` steps: `dark`, `light`; `pick:language` and `pick:left` (a press on the field of a list); `key:<key>` (`key:down`, `key:escape`); `move:<x>,<y>`, `click:<x>,<y>`, `tap:<x>,<y>` (a press with no frame in it) and `wheel:<x>,<y>,<dy>`, the pointer's own events; `fresh` (the window drawn anew); `left:<bundle id>` (an app left out); `trouble` (what went wrong said over the page); `language:<code>`; `section:<key>`; `untrusted` and `asked` (Accessibility not given, before and after one Allow); `record` (the shortcut's field waiting for keys); `check` (a check for updates, as the button asks for one, over the network); `unreachable` (a check that could not reach GitHub); `newer` (a newer version found: About's dot and the Update button; nothing is fetched); `downloading`, `installing` and `failed` (what comes of it).
 
 A bug that shows only from the second round on (a resize gpui never heard of) shows in `TABFLIP_DEMO_LOOP` and not in `TABFLIP_SHOT`. With `TABFLIP_FRAME_LOG`, the frames of a slide are 16.7 ms apart on a 60 Hz display.
+
+A round of the real thing, letters and all, is tried on two small apps with windows of their own, opened with `open -g`:
+
+```
+TABFLIP_HOME=<scratch>/home TABFLIP_ONLY=test.probe.One TABFLIP_LIST="press:tab;print;press:w;print;press:esc" target/debug/tabflip
+```
+
+A picked window comes to the front, so `press:return` is for when nobody is at the Mac.
+
+## A press, a corner, a motion, every language
+
+The studio's checks, with its scripts (the standards' template, `docs/probing.md`, has each in full):
+
+- **A press moves nothing.** `Rscript scripts/press-diff.R <before.png> <after.png>…` prints the box of what differs; it stays inside what was pressed.
+- **What a press leaves undrawn.** The pointer's events given to the window (`move:`, `click:`), a picture, `fresh`, and another: the two are the same.
+- **A corner.** `Rscript scripts/corners.R <shot.png> <strip.png> <name>=<x>,<y>…` enlarges each eight times.
+- **A motion.** Several `shot=` in one run, and `Rscript scripts/film.R <film.png> <x,y,w,h> <frame.png>…` sets them one under another.
+- **Every language.** `Rscript scripts/languages.R <sheet.png> <section> [steps]` shoots a section in all eight.
+
+## The guard
+
+`printf '!' | TABFLIP_HOME=<scratch>/home target/debug/tabflip --give-back` says in `<scratch>/home/dev.log` what it would have done: given back for `!` (Tabflip does not answer) and at the pipe's end, nothing after a `.`.
 
 ## The windows from a terminal
 
@@ -38,7 +64,7 @@ A bug that shows only from the second round on (a resize gpui never heard of) sh
 target/debug/tabflip --list
 ```
 
-prints the windows in the switcher's order with their labels, window numbers and full titles. The terminal running it needs Accessibility, or the titles are missing. Debug builds log what each round did and how long its look took to `~/Library/Logs/tabflip-dev.log`.
+prints the windows in the switcher's order, and the apps with none, with their labels, window numbers and full titles. The terminal running it needs Accessibility, or the titles are missing. Debug builds log what each round did and how long its look took to `~/Library/Logs/tabflip-dev.log`, and a probe copy to `dev.log` in its home.
 
 ## Measuring
 

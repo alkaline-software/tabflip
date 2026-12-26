@@ -7,9 +7,10 @@ AGENTS.md         this file
 CHANGELOG.md      what each release changed, for the person installing it
 docs/             attribution.md, design.md, switcher.md, platform.md, probing.md, optimize.md, release.md
 crates/tabflip-core/src/
+  keys.rs         what becomes of a key: kept or passed, and what the switcher is told; the letters
   shortcut.rs     held modifiers and a Mac key code; config text "cmd-tab"; display "⌘ Tab"
   label.rs        a window title to "Gmail"; twins in one app get a second part
-  order.rs        on-screen stacking order, then most recently used
+  order.rs        on-screen stacking order, then most recently used, then the apps with no window; the places kept while the list is up
   switcher.rs     the states a round goes through, and the effects asked of the app
   look.rs         the list's size and accent: presets, hex, text on it
   update.rs       the newest published release (GitHub's releases/latest redirect, via curl)
@@ -18,13 +19,16 @@ crates/tabflip-app/src/
   main.rs         start-up, the menus, the probes (TABFLIP_SHOT…), restoring ⌘Tab on exit
   controller.rs   keys in, core effects out, carried out on the Mac; the settings' changes
   panel.rs        the list's window and its drawing
-  settings.rs     the Settings window: rail, groups of rows on cards, About, the language's list
-  ui.rs           the window's small parts: the pill, key caps, a page coming in, the name's face
+  settings.rs     the Settings window: rail, groups of rows on cards, About, the fields that drop a list; the probe's steps
+  menu.rs         the list a field drops, with the keyboard along it
+  widgets.rs      the studio's shared drawing: lights and clocks, the pill, the switch, the segmented control, key caps, a page coming in, the name's face
+  scroll.rs       the studio's router of the wheel, a gesture staying in the scroller it began in
   i18n.rs         the window's words in the person's language (locales/words.json)
   licenses.rs     the notices of what the app is made with (assets/licenses.txt), opened from About
   theme.rs        the Settings palette (themes/tabflip.json) with the orchid painted in
-  assets.rs       our icons (assets/icons, Tabler) over gpui-component's
-  sys/            every macOS call: ax, windows, focus, tap, private (SkyLight), status_item, and placement, languages, login and the Dock in mod.rs
-scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, licenses.R and licenses/ (the notices of all that is linked in)
-vendor/           gpui-component and block, each with an UPSTREAM.md
+  assets.rs       where a picture is found: assets/, the studio's icons, the toolkit's
+  sys/            every macOS call: switcher (the system's ⌘Tab taken and given back, and its guard), tap, keyboard (where the letters are), ax, windows, focus, act (the letters), private (SkyLight), status_item, and placement, languages, login and the Dock in mod.rs
+crates/icons/     the studio's icons, the same crate in every product (`crates/icons` of the standards' template)
+scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, licenses.R and licenses/ (the notices of all that is linked in), languages.R, press-diff.R, corners.R and film.R (a probe's pictures checked)
+vendor/           gpui, gpui-component and block, each with an UPSTREAM.md
 ```

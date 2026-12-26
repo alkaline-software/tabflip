@@ -12,8 +12,8 @@ Tabflip is an Alkaline Software product, held to the studio's standard: minimal,
 
 ## Rules that hold everywhere
 
-- **The system's ⌘Tab is always given back**: on at launch before anything can fail, at quit, on a signal and in the panic hook (`docs/platform.md`).
-- **One Tabflip runs at a time**; a probe copy with its own `TABFLIP_HOME` ends none (`docs/platform.md`).
+- **The system's ⌘Tab is always given back**: on at launch before anything can fail, at quit, on a signal and in the panic hook, by a guard process whatever else ends Tabflip, and as Accessibility is taken away or the app hangs (`docs/platform.md`).
+- **One Tabflip runs at a time**; a probe copy with its own `TABFLIP_HOME` ends none, and leaves ⌘Tab, the keyboard and the person's windows alone (`docs/platform.md`).
 - **The key tap runs on a thread of its own, and its callback only matches and forwards** (`docs/platform.md`).
 - **The main thread never waits on another app**: every Accessibility question runs on the background executor, each with a 0.25 s timeout (`docs/platform.md`).
 - **Nothing slow is asked while a frame is built**: what the system has is found once, at launch (`docs/design.md`, Frames).
@@ -24,4 +24,4 @@ Tabflip is an Alkaline Software product, held to the studio's standard: minimal,
 - **The panel window is opened once and put away with `orderOut`** after a clear frame (`docs/platform.md`, The list's window).
 - **Settings close by `on_window_closed`**, never `on_window_should_close`, which ⌘W never asks (`docs/platform.md`).
 - **One copy of gpui.** It is 0.3.0 from crates.io, with what the studio changed in `vendor/gpui/` patched in by the root's `[patch.crates-io]`; every manifest says `gpui = "0.3.0"`, and another version or a git source makes a second copy nothing is built against. Changes go in `vendor/gpui/` or `vendor/gpui-component/`, marked `(Studio addition.)`, listed in the folder's `UPSTREAM.md` and taken back to the standards, whose copies these are, byte for byte. Rust is the version in `rust-toolchain.toml`. Build from the root, never inside `vendor/`. (`AGENTS.md`, Dependencies)
-- **Other apps are asked only when a round begins**, and nothing runs at rest (`docs/platform.md`).
+- **Other apps are asked only when a round begins** or a letter was pressed on the list, and nothing runs at rest (`docs/platform.md`).

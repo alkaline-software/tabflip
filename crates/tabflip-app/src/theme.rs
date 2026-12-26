@@ -56,6 +56,11 @@ fn paint(cfg: &mut ThemeConfig, a: &Accent) {
     c.primary = Some(base.into());
     c.primary_hover = Some(hover.into());
     c.primary_active = Some(active.into());
+    // White on the light shade and the ink on the dark one, whose lightness
+    // white cannot be read on.
+    let on = if dark { "#1F1E1D" } else { "#FFFFFF" };
+    c.primary_foreground = Some(on.into());
+    c.sidebar_primary_foreground = Some(on.into());
     c.ring = Some(base.into());
     c.link = Some(link.into());
     c.link_hover = Some(active.into());

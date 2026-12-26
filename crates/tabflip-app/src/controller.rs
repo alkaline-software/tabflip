@@ -2,42 +2,72 @@
 //! each effect does on the Mac. One per app, held as a global entity that
 //! the panel and Settings both read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::*;
 use tabflip_core::config::Config;
+use tabflip_core::keys::{Act, Key};
 use tabflip_core::label::{self, Titled};
-use tabflip_core::order::{self, Recent};
+use tabflip_core::order::{self, Place, Recent, Used};
 use tabflip_core::shortcut::{Invalid, Shortcut};
 use tabflip_core::switcher::{Effect, Switcher};
 use tabflip_core::update;
 
+use crate::i18n::tf;
 use crate::panel::Panel;
 use crate::settings::Said;
-use crate::sys::{self, tap::Key, windows::Window as Win};
+use crate::sys::windows::{App as Running, Is, Window as Win};
+use crate::sys::{self, tap::Told};
 
 /// One row of the list.
 #[derive(Clone)]
 pub struct Row {
+    pub is: Is,
     pub label: SharedString,
     pub app: SharedString,
     pub icon: Option<Arc<Image>>,
+    /// An app with no window here: its name is its label.
+    pub alone: bool,
+}
+
+/// The rows a list lost while it was up, among those it kept: what the
+/// panel draws while they go. Counted, so each going plays once.
+#[derive(Default)]
+pub struct Going {
+    pub serial: u32,
+    pub rows: Rc<Vec<(Row, bool)>>,
 }
 
 pub struct Controller {
     pub config: Config,
     switcher: Switcher,
     windows: Vec<Win>,
-    pub rows: Vec<Row>,
+    pub rows: Rc<Vec<Row>>,
+    pub going: Going,
+    /// The rows a letter asked to go, whose app has not let them go yet: an
+    /// app may take its time to quit, or ask something first.
+    pub asked: HashSet<Is>,
+    /// The apps asked to quit in this round: with their windows gone they are on their way, and not apps with no window.
+    quitting: HashSet<i32>,
     /// The windows as last looked at, shown at once while a round's own look is taken.
     known: Vec<Win>,
+    /// The windows and the apps as they were last used.
     recent: Recent,
+    recent_apps: Recent,
     icons: HashMap<i32, Option<Arc<Image>>>,
     panel: Option<WindowHandle<Panel>>,
+    /// A look taken again while the list is up is out, and another is wanted after it.
+    looking: bool,
+    look_again: bool,
+    /// The windows a letter was pressed on, watched until the round is over.
+    watched: Vec<sys::ax::Watch>,
     /// The tap is running: Accessibility is granted and the keys are seen.
     pub listening: bool,
+    /// It was once and is not to be trusted at its word again (`settle_trust`).
+    was_lost: bool,
     /// Settings is waiting for a shortcut, and what was wrong with the last
     /// one pressed.
     pub recording: bool,
@@ -47,12 +77,19 @@ pub struct Controller {
     /// Allow was pressed in this launch: the system asks only once in an
     /// app's life, so the next press opens Privacy & Security itself.
     pub asked_trust: bool,
-    /// How many times the language changed while running: the window
-    /// fades into each new one.
-    pub lang_serial: u32,
+    /// When the language was last changed: the window fades into each new one.
+    pub lang_at: Option<Instant>,
     /// The section Settings open on: where they were left.
     pub section: &'static str,
     pub update: UpdateView,
+    /// Something that went wrong, said over the page in Settings for a while.
+    pub notice: Option<Notice>,
+}
+
+/// What went wrong, and where it is in its time (`settings::passing`).
+pub struct Notice {
+    pub words: SharedString,
+    pub said: std::cell::Cell<Said>,
 }
 
 /// What Settings say of updates: a check under way, what the last one
@@ -62,10 +99,12 @@ pub struct UpdateView {
     pub checking: bool,
     /// A check asked for by the button has come back.
     pub answered: bool,
+    /// When the last check began, for one that failed not to be tried again at every turn.
+    pub tried: Option<Instant>,
     /// A newer published version.
     pub available: Option<String>,
-    /// The last check could not reach GitHub.
-    pub failed: bool,
+    /// Why the last check could not reach GitHub.
+    pub failed: Option<String>,
     pub installing: bool,
     /// Bytes fetched and the total when known; None once installing.
     pub progress: Option<(u64, Option<u64>)>,
@@ -88,6 +127,17 @@ struct Look {
     windows: Vec<Win>,
     stack: Vec<u32>,
     focused: Option<u32>,
+    /// The apps that did not answer.
+    silent: Vec<i32>,
+    /// The windows in the list as it was looked at again.
+    held: Vec<u32>,
+}
+
+/// What is asked on the main thread as a round begins: the apps that are running and are in the list, the one in front, and Tabflip's own window while it is open.
+struct Here {
+    apps: Vec<Running>,
+    front: Option<i32>,
+    own: Option<Win>,
 }
 
 pub struct Global_(pub Entity<Controller>);
@@ -102,23 +152,34 @@ impl Controller {
     pub fn new() -> Self {
         let config = Config::load();
         sys::tap::set_shortcut(config.shortcut());
+        // One found by an earlier launch's check waits still.
+        let available = Some(config.latest.clone()).filter(|v| update::is_newer(v, update::current_version()));
         Self {
             config,
             switcher: Switcher::default(),
             windows: Vec::new(),
-            rows: Vec::new(),
+            rows: Rc::default(),
+            going: Going::default(),
+            asked: HashSet::new(),
+            quitting: HashSet::new(),
             known: Vec::new(),
             recent: Recent::default(),
+            recent_apps: Recent::default(),
             icons: HashMap::new(),
             panel: None,
+            looking: false,
+            look_again: false,
+            watched: Vec::new(),
             listening: false,
+            was_lost: false,
             recording: false,
             record_error: None,
             system_switcher_stuck: false,
             asked_trust: false,
-            lang_serial: 0,
+            lang_at: None,
             section: "general",
-            update: UpdateView::default(),
+            update: UpdateView { available, ..Default::default() },
+            notice: None,
         }
     }
 
@@ -150,13 +211,18 @@ impl Controller {
         };
         sys::log(format_args!("listen: key tap on"));
         self.listening = true;
+        sys::tap::set_letters(sys::keyboard::letters());
         self.apply_shortcut();
         self.refresh(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
             use futures::StreamExt as _;
-            while let Some(key) = keys.next().await {
-                if this.update(cx, |c, cx| c.key(key, cx)).is_err() {
+            while let Some(told) = keys.next().await {
+                let heard = this.update(cx, |c, cx| match told {
+                    Told::Key(key, at) => c.key(key, at.elapsed(), cx),
+                    Told::Off => c.tap_lives(cx),
+                });
+                if heard.is_err() {
                     break;
                 }
             }
@@ -164,22 +230,30 @@ impl Controller {
         .detach();
     }
 
-    /// Whether keys are still seen, asked as Accessibility's list changes.
-    /// Taken away while the app runs, the tap hears nothing more, and the
-    /// system's ⌘Tab, which was off for it, goes on again at once: without
-    /// this the Mac had neither. Settings say what is missing, and a grant
-    /// given back is taken up as the first is.
-    fn still_listening(&mut self, cx: &mut Context<Self>) {
-        if !self.listening || sys::tap::revive() {
+    /// The tap switched on again where it went off, and let go of where it cannot be. With Accessibility taken away while the app runs it hears nothing more, and the system's ⌘Tab, which was off for it, goes on again at once (`lost`): without this the Mac had neither. A tap may go on saying it is on with the grant gone, so the system is asked something too (`settle_trust`).
+    fn tap_lives(&mut self, cx: &mut Context<Self>) {
+        if self.listening && !sys::tap::revive() {
+            self.lost(cx);
+        }
+    }
+
+    /// Accessibility is gone. Settings say what is missing, and a grant given back is taken up as the first is.
+    fn lost(&mut self, cx: &mut Context<Self>) {
+        if !self.listening {
             return;
         }
         sys::log(format_args!("listen: the key tap is off, Accessibility was taken away"));
+        // The system's first, whatever comes of the rest.
+        sys::switcher::done_with();
         sys::tap::end();
         self.listening = false;
-        sys::private::set_system_switcher(true);
+        self.was_lost = true;
         self.system_switcher_stuck = false;
+        self.stop_recording(cx);
         let gone = self.switcher.cancel();
         self.effect(gone, cx);
+        // A tap may go for another reason than the grant.
+        self.listen_soon(cx);
         cx.notify();
     }
 
@@ -192,11 +266,7 @@ impl Controller {
             while changes.next().await.is_some() {
                 for wait in [0, 250, 750, 1000, 2000] {
                     cx.background_executor().timer(Duration::from_millis(wait)).await;
-                    let asked = this.update(cx, |c, cx| {
-                        c.still_listening(cx);
-                        c.listen(cx);
-                    });
-                    if asked.is_err() {
+                    if settle_trust(&this, cx).await.is_err() {
                         return;
                     }
                 }
@@ -205,27 +275,67 @@ impl Controller {
         .detach();
     }
 
-    /// The system's ⌘Tab off while it is the shortcut, on otherwise.
+    /// Another keyboard chosen: its letters may be on other keys.
+    pub fn watch_keyboard(&mut self, cx: &mut Context<Self>) {
+        let mut changes = sys::keyboard_changes();
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while changes.next().await.is_some() {
+                if this.update(cx, |_, _| sys::tap::set_letters(sys::keyboard::letters())).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The system's ⌘Tab taken while it is the shortcut and the keys are seen, and the system's otherwise: taken with no tap to answer it, by a reset of the shortcut with Accessibility not given, the Mac had none.
     pub fn apply_shortcut(&mut self) {
         let s = self.config.shortcut();
         sys::tap::set_shortcut(s);
-        let ok = sys::private::set_system_switcher(!s.is_command_tab());
-        self.system_switcher_stuck = s.is_command_tab() && !ok;
+        let wanted = self.listening && s.is_command_tab();
+        let taken = wanted && sys::switcher::take();
+        if !wanted {
+            sys::switcher::done_with();
+        }
+        self.system_switcher_stuck = wanted && !taken;
     }
 
-    fn key(&mut self, key: Key, cx: &mut Context<Self>) {
+    /// ⌘Tab taken again where the tap, finding this thread hung, or a panic on another gave it back.
+    fn take_again(&mut self) {
+        if self.listening && !self.system_switcher_stuck && !sys::switcher::taken() && self.config.shortcut().is_command_tab() {
+            sys::log(format_args!("the system's ⌘Tab taken again"));
+            self.apply_shortcut();
+        }
+    }
+
+    fn key(&mut self, key: Key, ago: Duration, cx: &mut Context<Self>) {
         sys::log(format_args!("key {key:?}"));
+        sys::tap::heard();
+        self.take_again();
+        // Pressed while this thread was held, and long over: a list that comes up now, or a window that changes, is one nobody asked for. What follows it in the round finds none open.
+        if ago > Duration::from_secs(1) && matches!(key, Key::Trigger { .. }) && !self.switcher.is_active() {
+            return;
+        }
         let effect = match key {
             Key::Trigger { back } => self.switcher.trigger(back),
             Key::Step(by) => self.switcher.step(by),
             Key::Release => self.switcher.release(),
             Key::Escape => self.switcher.cancel(),
+            Key::Act(what) => match self.chosen().is_some_and(|w| what.fits(&w.bundle_id, w.alone)) {
+                true => self.switcher.act(what),
+                false => None,
+            },
             Key::Recorded { flags, key } => {
                 self.recorded(flags, key, cx);
                 None
             }
         };
         self.effect(effect, cx);
+    }
+
+    fn chosen(&self) -> Option<&Win> {
+        self.windows.get(self.switcher.selected()?)
     }
 
     pub fn hover(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -246,34 +356,135 @@ impl Controller {
             None => {}
             Some(Effect::Begin(round)) => self.begin(round, cx),
             Some(Effect::Show) => self.show(cx),
-            Some(Effect::Redraw) => cx.notify(),
+            Some(Effect::Redraw) => {
+                self.refit(cx);
+                cx.notify();
+            }
             Some(Effect::Focus(i)) => {
                 self.close(cx);
                 if let Some(w) = self.windows.get(i).cloned() {
                     if let Some(id) = w.id {
                         self.recent.touch(id);
                     }
-                    cx.background_spawn(async move { sys::focus::focus(&w) }).detach();
+                    self.recent_apps.touch(w.pid as u32);
+                    if w.pid == std::process::id() as i32 {
+                        cx.defer(|cx| crate::settings::show(None, cx));
+                    } else {
+                        cx.background_spawn(async move { sys::focus::focus(&w) }).detach();
+                    }
                 }
             }
+            Some(Effect::Act(what, i)) => self.act(what, i, cx),
             Some(Effect::Close) => self.close(cx),
         }
+    }
+
+    /// A letter pressed on row `i`: done off the main thread, and the list looked at again once it is, and as the app says the window or itself is gone. The rows it will take are paler until then.
+    fn act(&mut self, what: Act, i: usize, cx: &mut Context<Self>) {
+        let Some(w) = self.windows.get(i).cloned() else { return };
+        match what {
+            Act::Quit => {
+                self.asked.extend(self.windows.iter().filter(|o| o.pid == w.pid).map(|o| o.is));
+                // One with no window goes when it is gone.
+                if !w.alone {
+                    self.quitting.insert(w.pid);
+                }
+            }
+            Act::Close => {
+                self.asked.insert(w.is);
+            }
+            Act::Hide | Act::Minimize => {}
+        }
+        cx.notify();
+        if w.pid == std::process::id() as i32 {
+            cx.defer(move |cx| crate::settings::act(what, cx));
+            return;
+        }
+        let done = cx.background_spawn(async move {
+            let watch = w.element.as_ref().filter(|_| matches!(what, Act::Close | Act::Minimize)).and_then(|window| sys::ax::Watch::on(w.pid, window, sys::changed));
+            sys::act::act(what, &w);
+            watch
+        });
+        cx.spawn(async move |this, cx| {
+            let watch = done.await;
+            let _ = this.update(cx, |c, cx| {
+                if c.switcher.is_active() {
+                    c.watched.extend(watch);
+                }
+                c.look_anew(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// What the system and the watched windows tell of while the list is up.
+    pub fn watch_changes(&mut self, cx: &mut Context<Self>) {
+        let mut changes = sys::changes();
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while changes.next().await.is_some() {
+                if this.update(cx, |c, cx| c.look_anew(cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The list looked at again while it is up, one look at a time.
+    pub fn look_anew(&mut self, cx: &mut Context<Self>) {
+        if !self.switcher.is_shown() {
+            return;
+        }
+        if self.looking {
+            self.look_again = true;
+            return;
+        }
+        self.looking = true;
+        let round = self.switcher.round();
+        let here = self.here(cx);
+        let held = self.windows.iter().filter_map(|w| w.id).collect();
+        let listing = Self::look(here.apps.clone(), held, cx);
+        cx.spawn(async move |this, cx| {
+            let mut look = listing.await;
+            let _ = this.update(cx, |c, cx| {
+                c.looking = false;
+                c.looked(&mut look, &here);
+                c.listed(round, look.windows, &look.stack, &here, true, cx);
+                if std::mem::take(&mut c.look_again) {
+                    c.look_anew(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The apps in the list, the one in front and Tabflip's own window, asked on the main thread.
+    fn here(&self, cx: &App) -> Here {
+        let mut apps = sys::windows::apps();
+        apps.retain(|a| !self.config.leaves_out(&a.bundle_id));
+        Here { apps, front: sys::windows::front(), own: crate::settings::as_row(cx) }
     }
 
     /// A round begins: the delay before the list shows starts. The windows last looked at are listed at once, those still on screen or put away, and a fresh look is taken off the main thread to replace them: an app slow to answer never keeps the list from showing. The window in front is remembered as the latest used when the look comes back; until then it is ranked by the stack, where it is first.
     fn begin(&mut self, round: u64, cx: &mut Context<Self>) {
         self.ready_panel(cx);
+        self.asked.clear();
+        self.quitting.clear();
+        self.look_again = false;
+        let here = self.here(cx);
         if !self.known.is_empty() {
             let stack = sys::windows::on_screen();
-            let known = self.known.iter().filter(|w| w.minimized || w.app_hidden || w.id.is_some_and(|n| stack.contains(&n))).cloned().collect();
-            self.listed(round, known, &stack, false, cx);
+            let running: HashSet<i32> = here.apps.iter().map(|a| a.pid).collect();
+            let known = self.known.iter().filter(|w| running.contains(&w.pid) && (w.minimized || w.app_hidden || w.id.is_some_and(|n| stack.contains(&n)))).cloned().collect();
+            self.listed(round, known, &stack, &here, false, cx);
         }
-        let listing = Self::look(cx);
+        let listing = Self::look(here.apps.clone(), Vec::new(), cx);
         cx.spawn(async move |this, cx| {
-            let look = listing.await;
+            let mut look = listing.await;
             let _ = this.update(cx, |c, cx| {
-                c.looked(&look);
-                c.listed(round, look.windows, &look.stack, true, cx);
+                c.looked(&mut look, &here);
+                c.listed(round, look.windows, &look.stack, &here, true, cx);
             });
         })
         .detach();
@@ -289,25 +500,27 @@ impl Controller {
     }
 
     /// The windows, the on-screen stack and the window in front, read off the main thread.
-    fn look(cx: &mut Context<Self>) -> Task<Look> {
-        let apps = sys::windows::apps();
+    fn look(apps: Vec<Running>, held: Vec<u32>, cx: &mut Context<Self>) -> Task<Look> {
         cx.background_spawn(async move {
             let started = std::time::Instant::now();
             let stack = sys::windows::on_screen();
-            let windows = sys::windows::list(&apps, &stack);
+            let (windows, silent) = sys::windows::list(&apps, &stack, &held);
             let focused = sys::windows::focused();
-            sys::log(format_args!("looked: {} apps, {} on screen, {} windows in {:?}", apps.len(), stack.len(), windows.len(), started.elapsed()));
-            Look { windows, stack, focused }
+            sys::log(format_args!("looked: {} apps, {} on screen, {} windows, {} silent in {:?}", apps.len(), stack.len(), windows.len(), silent.len(), started.elapsed()));
+            Look { windows, stack, focused, silent, held }
         })
     }
 
-    /// What a look found, kept for the next round: the windows, the one in front as the latest used, and the icons of the apps with windows, each drawn once when its app is first seen and dropped when it has none.
-    fn looked(&mut self, look: &Look) {
+    /// What a look found, kept for the next round: the windows, the one in front as the latest used, and the apps' icons, each drawn once when its app is first seen and dropped when it is gone.
+    fn looked(&mut self, look: &mut Look, here: &Here) {
+        // An app that did not answer has the windows it had: those still on screen or put away, and those in a list that is up, one of which may be on its way into the Dock.
+        let had = self.known.iter().filter(|w| look.silent.contains(&w.pid) && (w.minimized || w.app_hidden || w.id.is_some_and(|n| look.stack.contains(&n) || look.held.contains(&n))));
+        look.windows.extend(had.cloned());
         if let Some(id) = look.focused {
             self.recent.touch(id);
         }
         self.known = look.windows.clone();
-        let running: std::collections::HashSet<i32> = look.windows.iter().map(|w| w.pid).collect();
+        let running: HashSet<i32> = here.apps.iter().map(|a| a.pid).chain(here.own.as_ref().map(|w| w.pid)).collect();
         self.icons.retain(|pid, _| running.contains(pid));
         for pid in running {
             self.icon(pid);
@@ -319,41 +532,66 @@ impl Controller {
         if !self.listening {
             return;
         }
-        let listing = Self::look(cx);
+        let here = self.here(cx);
+        let listing = Self::look(here.apps.clone(), Vec::new(), cx);
         cx.spawn(async move |this, cx| {
-            let look = listing.await;
-            let _ = this.update(cx, |c, _| c.looked(&look));
+            let mut look = listing.await;
+            let _ = this.update(cx, |c, _| c.looked(&mut look, &here));
         })
         .detach();
     }
 
-    /// The round's windows, put in order and labeled: the round's own look when `fresh`, else the ones remembered from the last, which can be shown but not picked from (`Switcher::remembered`).
-    fn listed(&mut self, round: u64, windows: Vec<Win>, stack: &[u32], fresh: bool, cx: &mut Context<Self>) {
+    /// The round's windows with the apps that have none, put in order and labeled: the round's own look when `fresh`, else the ones remembered from the last, which can be shown but not picked from (`Switcher::remembered`). A look taken again while the list is up leaves what stays in its place (`order::steady`), and what went is handed to the panel to go in motion.
+    fn listed(&mut self, round: u64, mut rows: Vec<Win>, stack: &[u32], here: &Here, fresh: bool, cx: &mut Context<Self>) {
         if round != self.switcher.round() || !self.switcher.is_active() {
             return;
         }
-        // The window selected in the list being replaced stays selected.
-        let was = self.switcher.selected().and_then(|i| self.windows.get(i)).and_then(|w| w.id);
-        let ix = order::order(&windows, |w| w.id, stack, &self.recent);
-        let mut ordered: Vec<Win> = ix.into_iter().map(|i| windows[i].clone()).collect();
+        rows.extend(here.own.clone());
+        let with: HashSet<i32> = rows.iter().map(|w| w.pid).collect();
+        rows.extend(here.apps.iter().filter(|a| !with.contains(&a.pid) && !self.quitting.contains(&a.pid)).map(Win::alone));
         // A window an app lists twice is one row.
-        let mut seen = std::collections::HashSet::new();
-        ordered.retain(|w| w.id.is_none_or(|id| seen.insert(id)));
+        let mut seen = HashSet::new();
+        rows.retain(|w| seen.insert(w.is));
+        let again = self.switcher.is_fresh();
+        let ix = if again {
+            order::steady(&self.windows.iter().map(|w| w.is).collect::<Vec<_>>(), &rows.iter().map(|w| w.is).collect::<Vec<_>>())
+        } else {
+            order::order(&rows, |w| if w.alone { Place::Alone(w.pid) } else { Place::Window(w.id) }, Used { stack, windows: &self.recent, apps: &self.recent_apps, front: here.front })
+        };
+        let ordered: Vec<Win> = ix.into_iter().map(|i| rows[i].clone()).collect();
+        // The one selected in the list being replaced stays selected; gone, the one that takes its place is, or the last.
+        let was = self.switcher.selected();
+        let now = was.and_then(|i| Some((i, self.windows.get(i)?.is))).and_then(|(i, is)| match ordered.iter().position(|w| w.is == is) {
+            None if again => ordered.len().checked_sub(1).map(|last| i.min(last)),
+            at => at,
+        });
         let titled: Vec<Titled> = ordered.iter().map(|w| Titled { app_name: &w.app_name, bundle_id: &w.bundle_id, title: &w.title }).collect();
         let labels = label::labels(&titled);
-        let rows = ordered
-            .iter()
-            .zip(labels)
-            .map(|(w, label)| Row { label: label.into(), app: w.app_name.clone().into(), icon: self.icon(w.pid) })
-            .collect();
-        let now = was.and_then(|id| ordered.iter().position(|w| w.id == Some(id)));
+        let drawn: Vec<Row> = ordered.iter().zip(labels).map(|(w, label)| Row { is: w.is, label: label.into(), app: w.app_name.clone().into(), icon: self.icon(w.pid), alone: w.alone }).collect();
+        let before = std::mem::replace(&mut self.rows, Rc::new(drawn));
         self.windows = ordered;
-        self.rows = rows;
-        let e = if fresh { self.switcher.listed(round, self.windows.len()) } else { self.switcher.remembered(round, self.windows.len()) };
+        if again {
+            self.went(&before);
+        }
+        let inside = here.front.is_none_or(|front| self.windows.iter().any(|w| w.pid == front));
+        let e = if fresh { self.switcher.listed(round, self.windows.len(), inside) } else { self.switcher.remembered(round, self.windows.len(), inside) };
         if let Some(i) = now {
             self.switcher.keep(i);
         }
         self.effect(e, cx);
+    }
+
+    /// The rows of `before` that are no more, kept among the others for the moment of their going.
+    fn went(&mut self, before: &[Row]) {
+        let still: HashSet<Is> = self.rows.iter().map(|r| r.is).collect();
+        if before.iter().all(|r| still.contains(&r.is)) {
+            return;
+        }
+        let there: HashSet<Is> = before.iter().map(|r| r.is).collect();
+        let new = |is: &Is| self.rows.iter().find(|r| r.is == *is).cloned();
+        let kept = before.iter().map(|r| new(&r.is).map_or_else(|| (r.clone(), true), |r| (r, false)));
+        let rows = kept.chain(self.rows.iter().filter(|r| !there.contains(&r.is)).map(|r| (r.clone(), false))).collect();
+        self.going = Going { serial: self.going.serial + 1, rows: Rc::new(rows) };
     }
 
     fn icon(&mut self, pid: i32) -> Option<Arc<Image>> {
@@ -379,8 +617,18 @@ impl Controller {
         });
     }
 
+    /// The panel's room for the rows there are now.
+    fn refit(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = self.panel else { return };
+        let rows = self.rows.len();
+        cx.defer(move |cx| {
+            let _ = panel.update(cx, |p, window, cx| p.refit(rows, window, cx));
+        });
+    }
+
     fn close(&mut self, cx: &mut Context<Self>) {
         sys::tap::closed();
+        self.watched.clear();
         cx.notify();
         if let Some(panel) = self.panel {
             cx.defer(move |cx| {
@@ -391,8 +639,14 @@ impl Controller {
 
     /// Each time another app comes forward, its window in front is noted as just used, so a window put away later keeps its place among the recent. One question to one app, off the main thread: the windows themselves are looked at only when a round begins, since a look asks every app and each must answer, and a round's own look is in before the list shows or a quick press picks.
     pub fn app_activated(&mut self, cx: &mut Context<Self>) {
+        // The day's check for a newer version, by a moment that comes many times a day and needs no clock.
+        self.check_updates(true, cx);
         if !self.listening {
             return;
+        }
+        self.take_again();
+        if let Some(pid) = sys::windows::front() {
+            self.recent_apps.touch(pid as u32);
         }
         let asked = cx.background_spawn(async { sys::windows::focused() });
         cx.spawn(async move |this, cx| {
@@ -415,23 +669,31 @@ impl Controller {
             ("com.apple.Safari", "Safari", "Pull requests · rust-lang/rust"),
         ];
         let apps = sys::windows::apps();
-        let titled: Vec<Titled> = SAMPLES.iter().map(|(bundle_id, app_name, title)| Titled { app_name, bundle_id, title }).collect();
+        let mut samples: Vec<(&str, &str, &str, bool)> = SAMPLES.iter().map(|(bundle, app, title)| (*bundle, *app, *title, false)).collect();
+        samples.extend([("com.apple.mail", "Mail", "", true), ("com.apple.Music", "Music", "", true)]);
+        // `TABFLIP_ROWS`: that many, the samples over and over.
+        if let Some(n) = std::env::var("TABFLIP_ROWS").ok().and_then(|n| n.parse().ok()) {
+            samples = samples.iter().filter(|s| n > 8 || !s.3).cycle().take(n).copied().collect();
+        }
+        let titled: Vec<Titled> = samples.iter().map(|(bundle_id, app_name, title, _)| Titled { app_name, bundle_id, title }).collect();
         let labels = label::labels(&titled);
-        self.rows = SAMPLES
+        let rows = samples
             .iter()
+            .enumerate()
             .zip(labels)
-            .map(|((bundle, app, _), label)| {
+            .map(|((n, (bundle, app, _, alone)), label)| {
                 let icon = match apps.iter().find(|a| a.bundle_id == *bundle) {
                     Some(a) => self.icon(a.pid),
                     None => sys::windows::bundle_icon_png(bundle, 32.).map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))),
                 };
-                Row { label: label.into(), app: (*app).into(), icon }
+                Row { is: Is::Window(n as u32), label: label.into(), app: (*app).into(), icon, alone: *alone }
             })
             .collect();
+        self.rows = Rc::new(rows);
         // As a press of the shortcut plays it: the panel readied, the list shown once the delay has passed.
         let round = self.switcher.round() + 1;
         self.switcher.trigger(false);
-        self.switcher.listed(round, self.rows.len());
+        self.switcher.listed(round, self.rows.len(), true);
         self.ready_panel(cx);
         let delay = Duration::from_millis(self.config.appear_delay_ms());
         cx.spawn(async move |this, cx| {
@@ -448,6 +710,34 @@ impl Controller {
     pub fn demo_step(&mut self, cx: &mut Context<Self>) {
         let e = self.switcher.step(1);
         self.effect(e, cx);
+    }
+
+    /// The chosen sample gone, as W takes a window (`TABFLIP_GO`, `gone`).
+    pub fn demo_gone(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.switcher.selected() else { return };
+        let before = self.rows.clone();
+        self.rows = Rc::new(before.iter().enumerate().filter(|(n, _)| *n != i).map(|(_, r)| r.clone()).collect());
+        self.went(&before);
+        let e = self.switcher.listed(self.switcher.round(), self.rows.len(), true);
+        self.switcher.keep(i.min(self.rows.len().saturating_sub(1)));
+        self.effect(e, cx);
+    }
+
+    /// The chosen sample asked to go, and its app not letting it yet.
+    pub fn demo_asked(&mut self, cx: &mut Context<Self>) {
+        self.asked.extend(self.switcher.selected().and_then(|i| self.rows.get(i)).map(|r| r.is));
+        cx.notify();
+    }
+
+    /// A key as the tap tells of one: what a round is tried by, on the windows `TABFLIP_ONLY` names.
+    pub fn press(&mut self, key: Key, cx: &mut Context<Self>) {
+        self.key(key, Duration::ZERO, cx);
+    }
+
+    /// The rows as they stand, for a probe to print.
+    pub fn told(&self) -> String {
+        let rows = self.rows.iter().zip(&self.windows).enumerate().map(|(i, (r, w))| format!("{}{}{}{}{}", if self.switcher.selected() == Some(i) { ">" } else { " " }, r.label, if w.alone { " (alone)" } else { "" }, if w.minimized { " (minimized)" } else { "" }, if w.app_hidden { " (hidden)" } else { "" })).collect::<Vec<_>>();
+        format!("{} [{}]", if self.switcher.is_shown() { "shown" } else if self.switcher.is_active() { "open" } else { "closed" }, rows.join(" |"))
     }
 
     pub fn demo_close(&mut self, cx: &mut Context<Self>) {
@@ -472,6 +762,9 @@ impl Controller {
     }
 
     pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        if !self.recording {
+            return;
+        }
         self.recording = false;
         self.record_error = None;
         sys::tap::set_recording(false);
@@ -489,7 +782,7 @@ impl Controller {
         }
         match Shortcut::new(flags, key) {
             Ok(s) => {
-                self.set_shortcut(s);
+                self.set_shortcut(s, cx);
                 self.stop_recording(cx);
             }
             Err(e) => {
@@ -501,8 +794,7 @@ impl Controller {
 
     pub fn set_size(&mut self, size: tabflip_core::look::Size, cx: &mut Context<Self>) {
         self.config.set_size(size);
-        self.save();
-        cx.notify();
+        self.save(cx);
     }
 
     /// A preset's name or a hex color; false, and nothing kept, for
@@ -511,17 +803,21 @@ impl Controller {
         if !self.config.set_highlight(text) {
             return false;
         }
-        self.save();
-        cx.notify();
+        self.save(cx);
         true
+    }
+
+    /// An app left out of the list, or put back.
+    pub fn leave_out(&mut self, bundle_id: &str, out: bool, cx: &mut Context<Self>) {
+        self.config.leave_out(bundle_id, out);
+        self.save(cx);
     }
 
     /// Show or hide the item in the menu bar.
     pub fn set_menu_bar_icon(&mut self, on: bool, cx: &mut Context<Self>) {
         self.config.menu_bar_icon = on;
         sys::status_item::set(self.config.menu_bar_swap, on);
-        self.save();
-        cx.notify();
+        self.save(cx);
     }
 
     /// The item's clicks swapped: the menu on a left click, Settings on
@@ -529,8 +825,7 @@ impl Controller {
     pub fn set_menu_bar_swap(&mut self, on: bool, cx: &mut Context<Self>) {
         self.config.menu_bar_swap = on;
         sys::status_item::set(on, self.config.menu_bar_icon);
-        self.save();
-        cx.notify();
+        self.save(cx);
     }
 
     /// The window's language set to `choice` (`system`, or a code of
@@ -540,12 +835,16 @@ impl Controller {
         let choice = if choice == "system" || crate::i18n::CHOICES.iter().any(|(c, _, _)| *c == choice) { choice.to_string() } else { "system".to_string() };
         sys::set_own_language((choice != "system").then_some(choice.as_str()));
         crate::i18n::set(&choice);
-        sys::status_item::retitle(&crate::menu_lines());
-        cx.set_menus(crate::app_menus());
+        self.name_menu();
+        crate::set_menus(cx);
         self.config.language = choice;
-        self.lang_serial += 1;
-        self.save();
-        cx.notify();
+        self.lang_at = Some(Instant::now());
+        self.save(cx);
+    }
+
+    /// The menu bar item's lines named: the language changed, or a newer version waits.
+    pub fn name_menu(&self) {
+        sys::status_item::retitle(&crate::menu_lines(self.update.available.as_deref()));
     }
 
     /// Allow pressed: the first time in a launch, the entry the system
@@ -556,7 +855,7 @@ impl Controller {
     /// itself, since the system asks only once in an app's life.
     pub fn ask_trust(&mut self, cx: &mut Context<Self>) {
         if self.asked_trust {
-            sys::open_url(sys::ACCESSIBILITY_SETTINGS_URL);
+            self.open(sys::ACCESSIBILITY_SETTINGS_URL, cx);
         } else {
             sys::forget_trust();
             sys::ax::ask_trust();
@@ -578,11 +877,7 @@ impl Controller {
         cx.spawn(async move |this, cx| {
             for _ in 0..20 {
                 cx.background_executor().timer(Duration::from_millis(250)).await;
-                let done = this.update(cx, |c, cx| {
-                    c.listen(cx);
-                    c.listening
-                });
-                if done.unwrap_or(true) {
+                if settle_trust(&this, cx).await.unwrap_or(true) {
                     return;
                 }
             }
@@ -592,8 +887,7 @@ impl Controller {
 
     pub fn set_check_updates(&mut self, on: bool, cx: &mut Context<Self>) {
         self.config.check_updates = on;
-        self.save();
-        cx.notify();
+        self.save(cx);
         if on {
             self.check_updates(true, cx);
         }
@@ -601,12 +895,15 @@ impl Controller {
 
     /// Ask GitHub for the newest release, off the main thread. An
     /// automatic check runs once a day, and only while it is switched on;
-    /// one asked for by the button always runs.
+    /// one that failed is tried again an hour on. One asked for by the
+    /// button always runs.
     pub fn check_updates(&mut self, automatic: bool, cx: &mut Context<Self>) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        if self.update.checking || (automatic && !(self.config.check_updates && update::due(self.config.last_update_check, now))) {
+        let lately = self.update.tried.is_some_and(|at| at.elapsed() < Duration::from_secs(3600));
+        if self.update.checking || self.update.installing || (automatic && (lately || !(self.config.check_updates && update::due(self.config.last_update_check, now)))) {
             return;
         }
+        self.update.tried = Some(Instant::now());
         self.update.checking = true;
         self.update.answered = false;
         self.update.said.set(Said::New);
@@ -619,14 +916,16 @@ impl Controller {
                 c.update.answered = !automatic;
                 match found {
                     Ok(latest) => {
-                        c.update.failed = false;
+                        c.update.failed = None;
                         c.update.available = latest.filter(|v| update::is_newer(v, update::current_version()));
+                        c.name_menu();
                         c.config.last_update_check = now;
-                        c.save();
+                        c.config.latest = c.update.available.clone().unwrap_or_default();
+                        c.save(cx);
                     }
                     Err(e) => {
                         sys::log(format_args!("update check: {e}"));
-                        c.update.failed = true;
+                        c.update.failed = Some(e);
                     }
                 }
                 c.update.said.set(Said::New);
@@ -696,15 +995,47 @@ impl Controller {
         cx.notify();
     }
 
-    fn save(&self) {
+    /// The settings written, and one that could not be said so: the choice holds while Tabflip runs and is gone after.
+    fn save(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = self.config.save() {
             eprintln!("tabflip: could not save settings: {e}");
+            self.say(tf("The settings could not be written: {e}", &[("e", &e)]), cx);
+        }
+        cx.notify();
+    }
+
+    /// Something said over the page in Settings for a while.
+    pub fn say(&mut self, words: String, cx: &mut Context<Self>) {
+        self.notice = Some(Notice { words: words.into(), said: Default::default() });
+        cx.notify();
+    }
+
+    /// A page or a place of the system's opened, or a word where nothing takes it.
+    pub fn open(&mut self, url: &str, cx: &mut Context<Self>) {
+        if !sys::open_url(url) {
+            self.say(tf("Nothing here opens {what}.", &[("what", &url)]), cx);
         }
     }
 
-    pub fn set_shortcut(&mut self, s: Shortcut) {
+    pub fn set_shortcut(&mut self, s: Shortcut, cx: &mut Context<Self>) {
         self.config.set_shortcut(s);
-        self.save();
+        self.save(cx);
         self.apply_shortcut();
     }
+}
+
+/// Whether keys are seen, brought in line with the grant there is now: the tap let go of where the grant is gone, and tried where there is none. Once a grant has been taken away, a new tap is held to the same question as the old, or one that hears nothing would keep the Mac's ⌘Tab.
+async fn settle_trust(this: &WeakEntity<Controller>, cx: &mut AsyncApp) -> Result<bool> {
+    let (listening, was_lost) = this.update(cx, |c, cx| {
+        c.tap_lives(cx);
+        (c.listening, c.was_lost)
+    })?;
+    if (listening || was_lost) && cx.background_spawn(async { sys::ax::refused() }).await {
+        this.update(cx, |c, cx| c.lost(cx))?;
+        return Ok(false);
+    }
+    this.update(cx, |c, cx| {
+        c.listen(cx);
+        c.listening
+    })
 }

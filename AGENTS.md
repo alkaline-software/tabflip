@@ -20,8 +20,8 @@ Tabflip is an Alkaline Software product, held to the studio's standard:
 
 ## Rules that hold everywhere
 
-- The system's ⌘Tab is always given back: on at launch before anything can fail, at quit, on a signal and in the panic hook (`docs/platform.md`).
-- One Tabflip runs at a time; a probe copy with its own `TABFLIP_HOME` ends none (`docs/platform.md`).
+- The system's ⌘Tab is always given back: at launch, at quit, on a signal, in the panic hook, by a guard process whatever else ends Tabflip, and as Accessibility goes or the app hangs (`docs/platform.md`).
+- One Tabflip runs at a time; a probe copy with its own `TABFLIP_HOME` ends none, and leaves ⌘Tab, the keyboard and the person's windows alone (`docs/platform.md`).
 - The key tap runs on a thread of its own, and its callback only matches and forwards (`docs/platform.md`).
 - The main thread never waits on another app: every Accessibility question runs on the background executor, each with a 0.25 s timeout (`docs/platform.md`).
 - Nothing slow is asked while a frame is built: what the system has is found once, at launch (`docs/design.md`, Frames).
@@ -32,7 +32,7 @@ Tabflip is an Alkaline Software product, held to the studio's standard:
 - The panel window is opened once and put away with `orderOut` after a clear frame (`docs/platform.md`, The list's window).
 - Settings close by `on_window_closed`, never `on_window_should_close`, which ⌘W never asks (`docs/platform.md`).
 - One copy of gpui: 0.3.0 from crates.io, with `vendor/gpui/` patched in.
-- Other apps are asked only when a round begins, and nothing runs at rest (`docs/platform.md`).
+- Other apps are asked only when a round begins or a letter was pressed on the list, and nothing runs at rest (`docs/platform.md`).
 
 (`docs/principles.md`, Rules that hold everywhere, has each in full.)
 
@@ -67,7 +67,7 @@ The tree of the repository, a line a file: `docs/layout.md`.
 
 - A fact goes where its code is: how a part works and its traps in that part's doc, under `## Rules` when breaking it loses data or brings back a bug. This file gets a line only for a rule every session follows, or a row in its table. That line is one sentence and the doc to read; the story goes in the doc (`docs/principles.md` for the rules). Codex reads at most 32 KB of instruction files and Claude Code reads this one at every session, so it stays short.
 - What is so now and why, not how it got there. An approach tried and dropped gets one sentence, only where someone might try it again.
-- No hard wraps: a paragraph or a list item is one line. American spelling. No em dashes. Name the place, not a line number (`docs/design.md`, Motion; `ui::wordmark`).
+- No hard wraps: a paragraph or a list item is one line. American spelling. No em dashes. Name the place, not a line number (`docs/design.md`, Motion; `widgets::wordmark`).
 - A lesson learned goes in these docs, never in an agent's private memory.
 - The changelog is written for the person installing the app (`docs/release.md`, step 2).
 
@@ -80,5 +80,7 @@ cargo test -p tabflip-core -p tabflip-app
 The core's tests need no Mac and no window. The app's test holds the languages' table to the phrases the code asks for. No test reads or writes the person's settings: the config's tests parse text, and every probe gives itself a `TABFLIP_HOME`.
 
 ## Dependencies
+
+`crates/icons` is the studio's, the same byte for byte in every product, and so are `vendor/` and what `widgets.rs` and `scroll.rs` take from the standards' template: a change goes back there (`Rscript scripts/shared.R ../tabflip`, run in `standards`, says where a copy differs).
 
 gpui is 0.3.0 from crates.io, with what the studio changed in `vendor/gpui/` patched in by the root `Cargo.toml` (its `UPSTREAM.md`). Another version, or a git source, makes a second gpui that gpui-component will not build against. gpui-component is pinned by `rev` in the app's manifest and built from `vendor/gpui-component/`, the studio's copy of that revision, through `[patch]` in the root `Cargo.toml`, so the manifest still names where the code came from. Each change made to it is marked `(Studio addition.)` in the source and numbered in its `UPSTREAM.md`, or it is lost at the next move to a newer upstream. `vendor/block` is the Objective-C blocks crate under gpui's Mac backend, changed so a future Rust still compiles it. The vendored crates are workspaces of their own: cargo run inside `vendor/` resolves another lock and writes a second `target/`.

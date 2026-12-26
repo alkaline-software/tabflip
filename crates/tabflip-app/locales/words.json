@@ -619,5 +619,203 @@
     "fr": "Version {v}",
     "de": "Version {v}",
     "es": "Versión {v}"
+  },
+  "Edit": {
+    "zh-Hans": "编辑",
+    "zh-Hant": "編輯",
+    "ja": "編集",
+    "ko": "편집",
+    "fr": "Édition",
+    "de": "Bearbeiten",
+    "es": "Edición"
+  },
+  "Undo": {
+    "zh-Hans": "撤销",
+    "zh-Hant": "還原",
+    "ja": "取り消す",
+    "ko": "실행 취소",
+    "fr": "Annuler",
+    "de": "Widerrufen",
+    "es": "Deshacer"
+  },
+  "Redo": {
+    "zh-Hans": "重做",
+    "zh-Hant": "重做",
+    "ja": "やり直す",
+    "ko": "실행 복귀",
+    "fr": "Rétablir",
+    "de": "Wiederholen",
+    "es": "Rehacer"
+  },
+  "Cut": {
+    "zh-Hans": "剪切",
+    "zh-Hant": "剪下",
+    "ja": "カット",
+    "ko": "잘라내기",
+    "fr": "Couper",
+    "de": "Ausschneiden",
+    "es": "Cortar"
+  },
+  "Copy": {
+    "zh-Hans": "拷贝",
+    "zh-Hant": "拷貝",
+    "ja": "コピー",
+    "ko": "복사",
+    "fr": "Copier",
+    "de": "Kopieren",
+    "es": "Copiar"
+  },
+  "Paste": {
+    "zh-Hans": "粘贴",
+    "zh-Hant": "貼上",
+    "ja": "ペースト",
+    "ko": "붙여넣기",
+    "fr": "Coller",
+    "de": "Einsetzen",
+    "es": "Pegar"
+  },
+  "Select All": {
+    "zh-Hans": "全选",
+    "zh-Hant": "全選",
+    "ja": "すべてを選択",
+    "ko": "전체 선택",
+    "fr": "Tout sélectionner",
+    "de": "Alles auswählen",
+    "es": "Seleccionar todo"
+  },
+  "Window": {
+    "zh-Hans": "窗口",
+    "zh-Hant": "視窗",
+    "ja": "ウインドウ",
+    "ko": "윈도우",
+    "fr": "Fenêtre",
+    "de": "Fenster",
+    "es": "Ventana"
+  },
+  "Minimize": {
+    "zh-Hans": "最小化",
+    "zh-Hant": "縮到最小",
+    "ja": "しまう",
+    "ko": "최소화",
+    "fr": "Placer dans le Dock",
+    "de": "Im Dock ablegen",
+    "es": "Minimizar"
+  },
+  "Zoom": {
+    "zh-Hans": "缩放",
+    "zh-Hant": "縮放",
+    "ja": "拡大/縮小",
+    "ko": "확대/축소",
+    "fr": "Réduire/agrandir",
+    "de": "Zoomen",
+    "es": "Zoom"
+  },
+  "Close Window": {
+    "zh-Hans": "关闭窗口",
+    "zh-Hant": "關閉視窗",
+    "ja": "ウインドウを閉じる",
+    "ko": "윈도우 닫기",
+    "fr": "Fermer la fenêtre",
+    "de": "Fenster schließen",
+    "es": "Cerrar ventana"
+  },
+  "Help": {
+    "zh-Hans": "帮助",
+    "zh-Hant": "說明",
+    "ja": "ヘルプ",
+    "ko": "도움말",
+    "fr": "Aide",
+    "de": "Hilfe",
+    "es": "Ayuda"
+  },
+  "Report a Problem…": {
+    "zh-Hans": "报告问题…",
+    "zh-Hant": "回報問題…",
+    "ja": "問題を報告…",
+    "ko": "문제 신고…",
+    "fr": "Signaler un problème…",
+    "de": "Problem melden…",
+    "es": "Informar de un problema…"
+  },
+  "Check for Updates…": {
+    "zh-Hans": "检查更新…",
+    "zh-Hant": "檢查更新…",
+    "ja": "アップデートを確認…",
+    "ko": "업데이트 확인…",
+    "fr": "Rechercher des mises à jour…",
+    "de": "Nach Updates suchen…",
+    "es": "Buscar actualizaciones…"
+  },
+  "Settings": {
+    "zh-Hans": "设置",
+    "zh-Hant": "設定",
+    "ja": "設定",
+    "ko": "설정",
+    "fr": "Réglages",
+    "de": "Einstellungen",
+    "es": "Ajustes"
+  },
+  "The settings could not be written: {e}": {
+    "zh-Hans": "无法写入设置：{e}",
+    "zh-Hant": "無法寫入設定：{e}",
+    "ja": "設定を書き込めませんでした：{e}",
+    "ko": "설정을 저장하지 못했습니다: {e}",
+    "fr": "Les réglages n’ont pas pu être écrits : {e}",
+    "de": "Die Einstellungen konnten nicht geschrieben werden: {e}",
+    "es": "No se pudieron guardar los ajustes: {e}"
+  },
+  "About Tabflip": {
+    "zh-Hans": "关于 Tabflip",
+    "zh-Hant": "關於 Tabflip",
+    "ja": "Tabflip について",
+    "ko": "Tabflip에 관하여",
+    "fr": "À propos de Tabflip",
+    "de": "Über Tabflip",
+    "es": "Acerca de Tabflip"
+  },
+  "Update to {v}…": {
+    "zh-Hans": "更新到 {v}…",
+    "zh-Hant": "更新到 {v}…",
+    "ja": "{v} にアップデート…",
+    "ko": "{v}(으)로 업데이트…",
+    "fr": "Passer à la {v}…",
+    "de": "Auf {v} aktualisieren …",
+    "es": "Actualizar a {v}…"
+  },
+  "Apps": {
+    "zh-Hans": "应用",
+    "zh-Hant": "App",
+    "ja": "アプリ",
+    "ko": "앱",
+    "fr": "Apps",
+    "de": "Apps",
+    "es": "Apps"
+  },
+  "Leave out": {
+    "zh-Hans": "不列出",
+    "zh-Hant": "不列出",
+    "ja": "リストに出さない",
+    "ko": "목록에서 제외",
+    "fr": "Exclure de la liste",
+    "de": "Nicht auflisten",
+    "es": "Excluir de la lista"
+  },
+  "None": {
+    "zh-Hans": "无",
+    "zh-Hant": "無",
+    "ja": "なし",
+    "ko": "없음",
+    "fr": "Aucune",
+    "de": "Keine",
+    "es": "Ninguna"
+  },
+  "Nothing here opens {what}.": {
+    "zh-Hans": "没有应用可以打开 {what}。",
+    "zh-Hant": "沒有 App 可以打開 {what}。",
+    "ja": "{what} を開くアプリがありません。",
+    "ko": "{what}을(를) 열 수 있는 앱이 없습니다.",
+    "fr": "Aucune app n’ouvre {what}.",
+    "de": "Keine App öffnet {what}.",
+    "es": "Ninguna app abre {what}."
   }
 }

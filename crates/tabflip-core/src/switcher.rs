@@ -11,6 +11,13 @@
 //! The selection is kept as a step count from the first window until the
 //! list's length is known, so keys pressed before the windows are in
 //! still count.
+//!
+//! A letter does something to the window chosen and leaves the list up
+//! (`act`). Letting go after it brings nothing forward until the choice has
+//! moved again: a window just minimized would come straight back, and one
+//! closed would send the person to the window that took its row.
+
+use crate::keys::Act;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -23,6 +30,8 @@ pub enum Effect {
     Redraw,
     /// Bring this window (an index into the list) to the front, and close.
     Focus(usize),
+    /// Do this to a row, the list staying up.
+    Act(Act, usize),
     /// Close without changing anything.
     Close,
 }
@@ -38,6 +47,10 @@ pub struct Switcher {
     released: bool,
     /// The windows in are this round's own look, not the ones remembered from the last.
     fresh: bool,
+    /// Something was done to the row chosen, and the choice has not moved since.
+    acted: bool,
+    /// The steps are counted from where the person is (`enter`).
+    entered: bool,
 }
 
 impl Switcher {
@@ -47,6 +60,11 @@ impl Switcher {
 
     pub fn is_shown(&self) -> bool {
         self.shown
+    }
+
+    /// The round's own look is in: one that comes now was taken again while the list is up.
+    pub fn is_fresh(&self) -> bool {
+        self.fresh
     }
 
     pub fn round(&self) -> u64 {
@@ -77,6 +95,7 @@ impl Switcher {
             return None;
         }
         self.steps += by;
+        self.acted = false;
         self.shown.then_some(Effect::Redraw)
     }
 
@@ -86,6 +105,7 @@ impl Switcher {
             return None;
         }
         self.steps = i as i64;
+        self.acted = false;
         Some(Effect::Redraw)
     }
 
@@ -95,31 +115,48 @@ impl Switcher {
             return None;
         }
         self.steps = i as i64;
+        self.acted = false;
         self.finish()
     }
 
-    /// The round's own look at the windows is in, replacing any remembered ones.
-    pub fn listed(&mut self, round: u64, len: usize) -> Option<Effect> {
+    /// A letter was pressed: `what` done to the row chosen, once the list is up and there is one to see it done to.
+    pub fn act(&mut self, what: Act) -> Option<Effect> {
+        let row = self.selected().filter(|_| self.active && self.shown)?;
+        self.acted = true;
+        Some(Effect::Act(what, row))
+    }
+
+    /// The round's own look at the windows is in, replacing any remembered ones; `inside` is whether where the person is has a row in it (`enter`).
+    pub fn listed(&mut self, round: u64, len: usize, inside: bool) -> Option<Effect> {
         if !self.active || round != self.round {
             return None;
         }
-        self.len = Some(len);
+        self.enter(len, inside);
         self.fresh = true;
         if self.released {
             return self.finish();
         }
         if self.shown {
-            return Some(Effect::Redraw);
+            // The last row is gone: there is nothing to choose from.
+            return if len == 0 { self.cancel() } else { Some(Effect::Redraw) };
         }
         self.show_if_ready()
     }
 
+    /// The rows are known. The first is where the person is, and a press goes to the one after it. Where that has no row (an app left out of the list is in front), the first is already somewhere else, and the first press down goes to it.
+    fn enter(&mut self, len: usize, inside: bool) {
+        self.len = Some(len);
+        if !std::mem::replace(&mut self.entered, true) && !inside && self.steps > 0 {
+            self.steps -= 1;
+        }
+    }
+
     /// The windows remembered from the last look, in at once while the round's own look is out. They may be shown and moved through, but a pick waits for the fresh look: a window opened since the last look is missing from them, and a quick press would go to the wrong one.
-    pub fn remembered(&mut self, round: u64, len: usize) -> Option<Effect> {
+    pub fn remembered(&mut self, round: u64, len: usize, inside: bool) -> Option<Effect> {
         if !self.active || round != self.round || self.fresh {
             return None;
         }
-        self.len = Some(len);
+        self.enter(len, inside);
         if self.shown {
             return Some(Effect::Redraw);
         }
@@ -127,9 +164,12 @@ impl Switcher {
     }
 
     /// Select row `i` with no effect of its own: the same window, where a
-    /// fresh list put it.
+    /// fresh list put it. Before the list has shown nobody has chosen a
+    /// window yet, only how many down to go: with a window opened since the
+    /// last look now in front, the one that was second is third, and a quick
+    /// press goes to the one before the new one.
     pub fn keep(&mut self, i: usize) {
-        if self.active {
+        if self.active && self.shown {
             self.steps = i as i64;
         }
     }
@@ -165,7 +205,7 @@ impl Switcher {
     }
 
     fn show_if_ready(&mut self) -> Option<Effect> {
-        if self.delay_done && self.len.is_some() && !self.shown {
+        if self.delay_done && self.len.is_some_and(|n| n > 0) && !self.shown {
             self.shown = true;
             return Some(Effect::Show);
         }
@@ -173,7 +213,7 @@ impl Switcher {
     }
 
     fn finish(&mut self) -> Option<Effect> {
-        let picked = self.selected();
+        let picked = self.selected().filter(|_| !self.acted);
         self.end();
         Some(picked.map_or(Effect::Close, Effect::Focus))
     }
@@ -187,13 +227,13 @@ impl Switcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Effect::*;
+    use Effect::{Begin, Close, Focus, Redraw, Show};
 
     #[test]
     fn quick_press_picks_the_previous_window_unseen() {
         let mut s = Switcher::default();
         assert_eq!(s.trigger(false), Some(Begin(1)));
-        assert_eq!(s.listed(1, 4), None);
+        assert_eq!(s.listed(1, 4, true), None);
         assert_eq!(s.release(), Some(Focus(1)));
         assert!(!s.is_active());
     }
@@ -202,9 +242,9 @@ mod tests {
     fn a_pick_on_the_remembered_windows_waits_for_the_fresh_look() {
         let mut s = Switcher::default();
         s.trigger(false);
-        assert_eq!(s.remembered(1, 3), None);
+        assert_eq!(s.remembered(1, 3, true), None);
         assert_eq!(s.release(), None);
-        assert_eq!(s.listed(1, 4), Some(Focus(1)));
+        assert_eq!(s.listed(1, 4, true), Some(Focus(1)));
     }
 
     #[test]
@@ -212,9 +252,9 @@ mod tests {
         let mut s = Switcher::default();
         s.trigger(false);
         assert_eq!(s.delay_passed(1), None);
-        assert_eq!(s.remembered(1, 3), Some(Show));
+        assert_eq!(s.remembered(1, 3, true), Some(Show));
         assert_eq!(s.step(1), Some(Redraw));
-        assert_eq!(s.listed(1, 3), Some(Redraw));
+        assert_eq!(s.listed(1, 3, true), Some(Redraw));
         assert_eq!(s.release(), Some(Focus(2)));
     }
 
@@ -223,7 +263,7 @@ mod tests {
         let mut s = Switcher::default();
         s.trigger(false);
         assert_eq!(s.release(), None);
-        assert_eq!(s.listed(1, 3), Some(Focus(1)));
+        assert_eq!(s.listed(1, 3, true), Some(Focus(1)));
     }
 
     #[test]
@@ -231,11 +271,11 @@ mod tests {
         let mut s = Switcher::default();
         s.trigger(false);
         assert_eq!(s.delay_passed(1), None);
-        assert_eq!(s.listed(1, 3), Some(Show));
+        assert_eq!(s.listed(1, 3, true), Some(Show));
 
         let mut s = Switcher::default();
         s.trigger(false);
-        assert_eq!(s.listed(1, 3), None);
+        assert_eq!(s.listed(1, 3, true), None);
         assert_eq!(s.delay_passed(1), Some(Show));
         assert_eq!(s.delay_passed(1), None);
     }
@@ -244,7 +284,7 @@ mod tests {
     fn tab_cycles_and_wraps_shift_goes_back() {
         let mut s = Switcher::default();
         s.trigger(false);
-        s.listed(1, 3);
+        s.listed(1, 3, true);
         s.delay_passed(1);
         assert_eq!(s.selected(), Some(1));
         assert_eq!(s.trigger(false), Some(Redraw));
@@ -260,7 +300,7 @@ mod tests {
     fn shift_first_starts_at_the_last() {
         let mut s = Switcher::default();
         s.trigger(true);
-        s.listed(1, 5);
+        s.listed(1, 5, true);
         assert_eq!(s.selected(), Some(4));
     }
 
@@ -270,7 +310,7 @@ mod tests {
         s.trigger(false);
         s.trigger(false);
         s.trigger(false);
-        s.listed(1, 2);
+        s.listed(1, 2, true);
         assert_eq!(s.selected(), Some(1));
     }
 
@@ -279,11 +319,11 @@ mod tests {
         let mut s = Switcher::default();
         s.trigger(false);
         assert_eq!(s.cancel(), Some(Close));
-        assert_eq!(s.listed(1, 3), None);
+        assert_eq!(s.listed(1, 3, true), None);
         assert_eq!(s.trigger(false), Some(Begin(2)));
         assert_eq!(s.delay_passed(1), None);
-        assert_eq!(s.listed(1, 3), None);
-        assert_eq!(s.listed(2, 3), None);
+        assert_eq!(s.listed(1, 3, true), None);
+        assert_eq!(s.listed(2, 3, true), None);
         assert_eq!(s.delay_passed(2), Some(Show));
     }
 
@@ -291,25 +331,25 @@ mod tests {
     fn a_fresh_list_replaces_the_remembered_one() {
         let mut s = Switcher::default();
         s.trigger(false);
-        assert_eq!(s.listed(1, 3), None);
+        assert_eq!(s.listed(1, 3, true), None);
         assert_eq!(s.delay_passed(1), Some(Show));
         s.trigger(false);
-        assert_eq!(s.listed(1, 4), Some(Redraw));
+        assert_eq!(s.listed(1, 4, true), Some(Redraw));
         s.keep(3);
         assert_eq!(s.selected(), Some(3));
         assert_eq!(s.release(), Some(Focus(3)));
-        assert_eq!(s.listed(1, 5), None);
+        assert_eq!(s.listed(1, 5, true), None);
     }
 
     #[test]
     fn one_window_or_none() {
         let mut s = Switcher::default();
         s.trigger(false);
-        s.listed(1, 1);
+        s.listed(1, 1, true);
         assert_eq!(s.release(), Some(Focus(0)));
 
         s.trigger(false);
-        s.listed(2, 0);
+        s.listed(2, 0, true);
         assert_eq!(s.release(), Some(Close));
     }
 
@@ -318,11 +358,74 @@ mod tests {
         let mut s = Switcher::default();
         s.trigger(false);
         assert_eq!(s.hover(2), None); // not shown yet
-        s.listed(1, 4);
+        s.listed(1, 4, true);
         s.delay_passed(1);
         assert_eq!(s.hover(3), Some(Redraw));
         assert_eq!(s.hover(3), None);
         assert_eq!(s.click(9), None);
         assert_eq!(s.click(2), Some(Focus(2)));
+    }
+
+    /// The list shows what was there at the last look, [A, B], with a window
+    /// opened since in front: [C, A, B]. A quick press goes to A.
+    #[test]
+    fn a_quick_press_counts_from_the_window_in_front_now() {
+        let mut s = Switcher::default();
+        s.trigger(false);
+        s.remembered(1, 2, true);
+        s.release();
+        s.keep(2);
+        assert_eq!(s.listed(1, 3, true), Some(Focus(1)));
+    }
+
+    #[test]
+    fn with_the_app_in_front_left_out_a_press_goes_to_the_first() {
+        let mut s = Switcher::default();
+        s.trigger(false);
+        s.remembered(1, 3, false);
+        assert_eq!(s.listed(1, 3, false), None);
+        assert_eq!(s.selected(), Some(0));
+        s.trigger(false);
+        assert_eq!(s.selected(), Some(1));
+        // Back still starts from the last.
+        s.cancel();
+        s.trigger(true);
+        s.listed(2, 3, false);
+        assert_eq!(s.selected(), Some(2));
+    }
+
+    #[test]
+    fn a_letter_acts_on_the_row_and_letting_go_undoes_nothing() {
+        let mut s = Switcher::default();
+        s.trigger(false);
+        assert_eq!(s.act(Act::Quit), None);
+        s.listed(1, 4, true);
+        assert_eq!(s.act(Act::Quit), None, "nobody has seen the list");
+        s.delay_passed(1);
+        assert_eq!(s.act(Act::Close), Some(Effect::Act(Act::Close, 1)));
+        assert_eq!(s.listed(1, 3, true), Some(Redraw));
+        assert_eq!(s.release(), Some(Close));
+        // Moved on, it picks again.
+        s.trigger(false);
+        s.listed(2, 4, true);
+        s.delay_passed(2);
+        s.act(Act::Minimize);
+        s.step(1);
+        assert_eq!(s.release(), Some(Focus(2)));
+    }
+
+    #[test]
+    fn a_list_with_nothing_left_closes() {
+        let mut s = Switcher::default();
+        s.trigger(false);
+        s.listed(1, 1, true);
+        s.delay_passed(1);
+        s.act(Act::Quit);
+        assert_eq!(s.listed(1, 0, true), Some(Close));
+        assert!(!s.is_active());
+        // And one with nothing in it never shows.
+        s.trigger(false);
+        s.listed(2, 0, true);
+        assert_eq!(s.delay_passed(2), None);
     }
 }

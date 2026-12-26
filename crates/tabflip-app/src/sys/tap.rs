@@ -9,22 +9,24 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
-use tabflip_core::shortcut::{self, Shortcut};
+use tabflip_core::keys::{Key, Keys, Letters, Seen};
+use tabflip_core::shortcut::Shortcut;
 
+/// What the tap tells the app.
 #[derive(Debug, Clone, Copy)]
-pub enum Key {
-    /// The shortcut, with ⇧ when `back`.
-    Trigger { back: bool },
-    /// Up or down the list.
-    Step(i64),
-    /// The held modifiers were let go, or Return pressed: pick.
-    Release,
-    Escape,
-    /// What was pressed while Settings records a shortcut.
-    Recorded { flags: u64, key: u16 },
+pub enum Told {
+    /// A key of the switcher's, and when it was pressed.
+    Key(Key, Instant),
+    /// The tap sees nothing more, and could not be switched on again.
+    Off,
 }
+
+/// A press this long after one the app has not heard yet finds the app hung.
+const HUNG: Duration = Duration::from_secs(2);
 
 type Ref = *mut c_void;
 type TapCallback = extern "C" fn(proxy: Ref, kind: u32, event: Ref, info: Ref) -> Ref;
@@ -56,11 +58,17 @@ const KEY_UP: u32 = 11;
 const FLAGS_CHANGED: u32 = 12;
 const DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
 const DISABLED_BY_USER: u32 = 0xFFFF_FFFF;
+const REPEAT_FIELD: u32 = 8;
 const KEYCODE_FIELD: u32 = 9;
 
 static PORT: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 /// The shortcut: its held modifiers above bit 16, its key below.
 static SHORTCUT: AtomicU64 = AtomicU64::new(0);
+/// The keys of `Letters`, sixteen bits each.
+static LETTERS: AtomicU64 = AtomicU64::new(0);
+/// When the shortcut was pressed and the app has not yet heard, in
+/// milliseconds of the tap's own count, from 1; 0 once it has.
+static UNHEARD: AtomicU64 = AtomicU64::new(0);
 /// The switcher is open: from the shortcut's press to its pick or cancel.
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// Settings is waiting for a shortcut to be pressed.
@@ -68,6 +76,36 @@ static RECORDING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_shortcut(s: Shortcut) {
     SHORTCUT.store(s.hold << 16 | s.key as u64, Ordering::Relaxed);
+}
+
+pub fn set_letters(l: Letters) {
+    LETTERS.store(l.0.iter().fold(0, |all, code| all << 16 | *code as u64), Ordering::Relaxed);
+}
+
+/// The app hears the keys.
+pub fn heard() {
+    UNHEARD.store(0, Ordering::Relaxed);
+}
+
+/// Whether the switcher is open, as the tap has it.
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Relaxed)
+}
+
+fn keys() -> Keys {
+    let packed = SHORTCUT.load(Ordering::Relaxed);
+    let letters = LETTERS.load(Ordering::Relaxed);
+    Keys {
+        shortcut: Shortcut { hold: packed >> 16, key: packed as u16 },
+        letters: Letters([48, 32, 16, 0].map(|by| (letters >> by) as u16)),
+        open: is_open(),
+        recording: RECORDING.load(Ordering::Relaxed),
+    }
+}
+
+fn now() -> u64 {
+    static FROM: OnceLock<Instant> = OnceLock::new();
+    FROM.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
 pub fn set_recording(on: bool) {
@@ -80,80 +118,51 @@ pub fn closed() {
     OPEN.store(false, Ordering::Relaxed);
 }
 
-fn send(info: Ref, key: Key) {
-    let tx = unsafe { &*(info as *const UnboundedSender<Key>) };
-    let _ = tx.unbounded_send(key);
+fn send(info: Ref, told: Told) {
+    let tx = unsafe { &*(info as *const UnboundedSender<Told>) };
+    let _ = tx.unbounded_send(told);
 }
 
 extern "C" fn seen(_proxy: Ref, kind: u32, event: Ref, info: Ref) -> Ref {
-    if kind == DISABLED_BY_TIMEOUT || kind == DISABLED_BY_USER {
-        let port = PORT.load(Ordering::Relaxed);
-        if !port.is_null() {
-            unsafe { CGEventTapEnable(port, true) };
-        }
-        return event;
-    }
-    let flags = unsafe { CGEventGetFlags(event) };
-    let packed = SHORTCUT.load(Ordering::Relaxed);
-    let (hold, key) = (packed >> 16, (packed & 0xFFFF) as u16);
-    let open = OPEN.load(Ordering::Relaxed);
-    match kind {
-        FLAGS_CHANGED => {
-            if open && flags & hold != hold {
-                OPEN.store(false, Ordering::Relaxed);
-                send(info, Key::Release);
+    let seen = match kind {
+        DISABLED_BY_TIMEOUT | DISABLED_BY_USER => {
+            let port = PORT.load(Ordering::Relaxed);
+            if !port.is_null() && !revive() {
+                send(info, Told::Off);
             }
-            event
+            return event;
         }
-        KEY_DOWN => {
-            let code = unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) } as u16;
-            let mods = flags & shortcut::MODS;
-            if RECORDING.load(Ordering::Relaxed) {
-                send(info, Key::Recorded { flags: mods, key: code });
-                return std::ptr::null_mut();
-            }
-            // ` with the held modifiers is the shortcut backwards, unless
-            // the shortcut's own key is `.
-            let grave = code == shortcut::GRAVE && key != shortcut::GRAVE;
-            let is_trigger = (code == key || grave) && hold != 0 && mods & !shortcut::SHIFT == hold;
-            let back = mods & shortcut::SHIFT != 0 || grave;
-            // Open with the modifiers no longer held: their release was
-            // missed (the tap was off for a moment). Pick, and let the key
-            // through, rather than keep every key from every app.
-            if open && flags & hold != hold {
-                OPEN.store(false, Ordering::Relaxed);
-                send(info, Key::Release);
+        KEY_DOWN => Seen::Down {
+            code: unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) } as u16,
+            flags: unsafe { CGEventGetFlags(event) },
+            repeat: unsafe { CGEventGetIntegerValueField(event, REPEAT_FIELD) } != 0,
+        },
+        KEY_UP => Seen::Up,
+        FLAGS_CHANGED => Seen::Flags(unsafe { CGEventGetFlags(event) }),
+        _ => return event,
+    };
+    let keys = keys();
+    let answer = keys.answer(seen);
+    if let Some(key) = answer.said {
+        if !keys.open && matches!(key, Key::Trigger { .. }) {
+            let (now, since) = (now(), UNHEARD.load(Ordering::Relaxed));
+            if since != 0 && now.saturating_sub(since) > HUNG.as_millis() as u64 {
+                // The app hangs with the system's ⌘Tab taken: the system has
+                // it back, and this key, until the app hears again
+                // (`Controller::key`).
+                super::switcher::give_back_from_outside();
                 return event;
             }
-            if !open {
-                if !is_trigger {
-                    return event;
-                }
-                OPEN.store(true, Ordering::Relaxed);
-                send(info, Key::Trigger { back });
-                return std::ptr::null_mut();
+            if since == 0 {
+                UNHEARD.store(now, Ordering::Relaxed);
             }
-            let said = match code {
-                _ if code == key || grave => Some(Key::Trigger { back }),
-                shortcut::ESCAPE => Some(Key::Escape),
-                shortcut::RETURN | shortcut::KEYPAD_ENTER => Some(Key::Release),
-                shortcut::UP | shortcut::LEFT => Some(Key::Step(-1)),
-                shortcut::DOWN | shortcut::RIGHT => Some(Key::Step(1)),
-                _ => None,
-            };
-            if let Some(k) = said {
-                if matches!(k, Key::Escape | Key::Release) {
-                    OPEN.store(false, Ordering::Relaxed);
-                }
-                send(info, k);
-            }
-            std::ptr::null_mut()
         }
-        // A key let go while open is the switcher's too, or the app in
-        // front would see a release with no press.
-        KEY_UP if open || RECORDING.load(Ordering::Relaxed) => std::ptr::null_mut(),
-        _ => event,
+        send(info, Told::Key(key, Instant::now()));
     }
+    if answer.open != keys.open {
+        OPEN.store(answer.open, Ordering::Relaxed);
+    }
+    if answer.keep { std::ptr::null_mut() } else { event }
 }
 
 /// The tap switched on again where there is one: whether keys are seen. Off
@@ -181,9 +190,9 @@ pub fn end() {
     }
 }
 
-/// The tap, on a thread of its own for the app's life, or None when the system refuses it: Accessibility is not granted. The tap is made here, so the answer is known at once, and its port is served by the thread's run loop.
-pub fn start() -> Option<UnboundedReceiver<Key>> {
-    if !PORT.load(Ordering::Relaxed).is_null() {
+/// The tap, on a thread of its own for the app's life, or None when the system refuses it: Accessibility is not granted. A probe copy never has one. The tap is made here, so the answer is known at once, and its port is served by the thread's run loop.
+pub fn start() -> Option<UnboundedReceiver<Told>> {
+    if super::switcher::lets_be() || !PORT.load(Ordering::Relaxed).is_null() {
         return None;
     }
     let (tx, rx) = unbounded();
@@ -191,19 +200,25 @@ pub fn start() -> Option<UnboundedReceiver<Key>> {
     let info = Box::into_raw(Box::new(tx)) as Ref;
     let port = unsafe { CGEventTapCreate(SESSION_TAP, HEAD_INSERT, 0, mask, seen, info) };
     if port.is_null() {
-        drop(unsafe { Box::from_raw(info as *mut UnboundedSender<Key>) });
+        drop(unsafe { Box::from_raw(info as *mut UnboundedSender<Told>) });
         return None;
     }
     PORT.store(port, Ordering::Relaxed);
     // A CF object may be used from any thread; the pointer goes over as a number.
-    let port_at = port as usize;
+    let (port_at, info_at) = (port as usize, info as usize);
+    heard();
     let served = std::thread::Builder::new().name("key tap".into()).spawn(move || unsafe {
         let port = port_at as Ref;
         let source = CFMachPortCreateRunLoopSource(std::ptr::null_mut(), port, 0);
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
         CFRelease(source);
         CGEventTapEnable(port, true);
+        // It returns once the port is no more: let go of here (`end`), or
+        // taken away.
         CFRunLoopRun();
+        if PORT.load(Ordering::Relaxed) == port {
+            send(info_at as Ref, Told::Off);
+        }
     });
     if served.is_err() {
         unsafe { CGEventTapEnable(port, false) };

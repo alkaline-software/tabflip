@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tabflip-core", "crates/tabflip-app"]
+members = ["crates/tabflip-core", "crates/tabflip-app", "crates/icons"]
 # The vendored crates are workspaces of their own; see each UPSTREAM.md.
 exclude = ["vendor"]
 

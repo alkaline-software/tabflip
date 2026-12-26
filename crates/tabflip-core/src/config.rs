@@ -6,7 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::look::{self, Size};
 use crate::shortcut::Shortcut;
@@ -29,6 +31,8 @@ pub struct Config {
     /// The item's clicks swapped: the menu on a left click, Settings on
     /// a right one.
     pub menu_bar_swap: bool,
+    /// The apps left out of the list, by their bundle ids.
+    pub left_out: Vec<String>,
     /// The window's language: "system", or a code the window has
     /// (`i18n::CHOICES`). On a Mac the app's own `AppleLanguages` is the
     /// setting itself, and this follows it.
@@ -37,17 +41,20 @@ pub struct Config {
     pub check_updates: bool,
     /// When a newer release was last looked for, Unix seconds; 0 = never.
     pub last_update_check: u64,
+    /// The newest release that check found, so one that waits is known at
+    /// the next launch without asking again; empty when there was none.
+    pub latest: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { shortcut: Shortcut::default().to_config(), appear_delay_ms: 120, size: Size::default().to_config(), highlight: look::DEFAULT_HIGHLIGHT.into(), menu_bar_icon: true, menu_bar_swap: false, language: "system".into(), check_updates: true, last_update_check: 0 }
+        Self { shortcut: Shortcut::default().to_config(), appear_delay_ms: 120, size: Size::default().to_config(), highlight: look::DEFAULT_HIGHLIGHT.into(), menu_bar_icon: true, menu_bar_swap: false, left_out: Vec::new(), language: "system".into(), check_updates: true, last_update_check: 0, latest: String::new() }
     }
 }
 
 impl Config {
     pub fn load() -> Self {
-        std::fs::read(path()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        read_as(&path())
     }
 
     /// Written to a temporary file and moved over the old one, so a crash
@@ -102,10 +109,57 @@ impl Config {
         true
     }
 
+    /// An app left out of the list, or put back in it.
+    pub fn leave_out(&mut self, bundle_id: &str, out: bool) {
+        self.left_out.retain(|b| b != bundle_id);
+        if out {
+            self.left_out.push(bundle_id.to_string());
+        }
+    }
+
+    pub fn leaves_out(&self, bundle_id: &str) -> bool {
+        self.left_out.iter().any(|b| b == bundle_id)
+    }
+
     /// Kept between 0 and a second, whatever the file says.
     pub fn appear_delay_ms(&self) -> u64 {
         self.appear_delay_ms.min(1000)
     }
+}
+
+/// What a file of settings holds, written by this version or another. A
+/// value this one cannot take is left at its default by itself: with the
+/// whole file dropped for one, an update that changes the shape of a value
+/// would put back everything else a person has chosen.
+pub fn read_as<T: Serialize + DeserializeOwned + Default>(path: &Path) -> T {
+    fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).map(taken).unwrap_or_default()
+}
+
+fn taken<T: Serialize + DeserializeOwned + Default>(v: Value) -> T {
+    if let Ok(whole) = serde_json::from_value(v.clone()) {
+        return whole;
+    }
+    // Each value of `from` put into `all` at `at`, whole where it can be
+    // read, else what is in it one by one.
+    fn lay(all: &mut Value, at: &str, from: &Value, reads: &dyn Fn(&Value) -> bool) {
+        let Value::Object(from) = from else { return };
+        for (key, value) in from {
+            let Some(Value::Object(here)) = all.pointer_mut(at) else { return };
+            let was = here.insert(key.clone(), value.clone());
+            if reads(all) {
+                continue;
+            }
+            let Some(Value::Object(here)) = all.pointer_mut(at) else { return };
+            match was {
+                Some(was) => here.insert(key.clone(), was),
+                None => here.remove(key),
+            };
+            lay(all, &format!("{at}/{}", key.replace('~', "~0").replace('/', "~1")), value, reads);
+        }
+    }
+    let Ok(mut all) = serde_json::to_value(T::default()) else { return T::default() };
+    lay(&mut all, "", &v, &|v| serde_json::from_value::<T>(v.clone()).is_ok());
+    serde_json::from_value(all).unwrap_or_default()
 }
 
 /// The studio's folder in the home folder, where each of its apps keeps
@@ -213,6 +267,26 @@ mod tests {
         assert!(c.menu_bar_icon && c.check_updates && !c.menu_bar_swap);
         assert_eq!(c.language, "system");
         assert_eq!(c.shortcut().to_config(), "alt-tab");
+    }
+
+    /// What a person chose stays, whatever became of another value.
+    #[test]
+    fn one_value_that_cannot_be_read_takes_no_other_with_it() {
+        let c: Config = taken(serde_json::json!({ "shortcut": "alt-tab", "appear_delay_ms": "soon", "size": "large", "left_out": ["us.zoom.xos"], "menu_bar_icon": 1, "gone": [2] }));
+        assert_eq!(c, Config { shortcut: "alt-tab".into(), size: "large".into(), left_out: vec!["us.zoom.xos".into()], ..Config::default() });
+        assert_eq!(taken::<Config>(serde_json::to_value(&c).unwrap()), c);
+        assert_eq!(taken::<Config>(serde_json::json!([1])), Config::default());
+    }
+
+    #[test]
+    fn an_app_is_left_out_once_and_put_back() {
+        let mut c = Config::default();
+        c.leave_out("a", true);
+        c.leave_out("a", true);
+        c.leave_out("b", true);
+        assert_eq!(c.left_out, ["a", "b"]);
+        c.leave_out("a", false);
+        assert!(!c.leaves_out("a") && c.leaves_out("b"));
     }
 
     #[test]

@@ -13,13 +13,13 @@ The Mac's ⌘Tab moves between apps. With two Chrome windows open, one on Gmail 
  📁 Downloads            Finder
 ```
 
-Let go of ⌘ and that window comes to the front. A quick ⌘Tab goes straight to the window you used last, with no list at all. ⌘⇧Tab or ⌘\` moves up; Esc cancels; the arrows and the pointer work too.
+Let go of ⌘ and that window comes to the front. A quick ⌘Tab goes straight to the window you used last, with no list at all. ⌘⇧Tab or ⌘\` moves up; Esc cancels; the arrows and the pointer work too. While the list is up, Q quits the chosen window's app, H hides it, W closes the window and M minimizes it. Apps with no window come last, by their names.
 
 ## Install
 
 Download the disk image from the [latest release](https://github.com/alkaline-software/tabflip/releases/latest) and drag Tabflip to Applications: `tabflip-mac-arm64.dmg` for Apple silicon, `tabflip-mac-x64.dmg` for an Intel Mac.
 
-Tabflip lives in the menu bar. Its Settings ask for **Accessibility**, which it needs to read window titles, bring a window forward, and see the shortcut in every app. That is the only permission it asks for: no Screen Recording, and nothing leaves the Mac. In Settings you can pick another shortcut, the list's size and accent color, and the language; Tabflip updates itself from About at a press.
+Tabflip lives in the menu bar. Its Settings ask for **Accessibility**, which it needs to read window titles, bring a window forward, and see the shortcut in every app. That is the only permission it asks for: no Screen Recording, and nothing leaves the Mac. In Settings you can pick another shortcut, the list's size and accent color, the apps to leave out, and the language; Tabflip updates itself from About at a press.
 
 ## Building it
 

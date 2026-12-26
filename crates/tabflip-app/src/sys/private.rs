@@ -48,9 +48,10 @@ fn psn(pid: i32) -> Option<Psn> {
 }
 
 /// The app `pid` brought to the front with window `wid` as its key
-/// window, as a click on that window would. False when the calls are
-/// missing, for the public way to be tried instead.
-pub fn bring_to_front(pid: i32, wid: u32) -> bool {
+/// window, as a click on that window would; with none, the app alone, as
+/// the system's ⌘Tab brings one that has no window. False when the calls
+/// are missing, for the public way to be tried instead.
+pub fn bring_to_front(pid: i32, wid: Option<u32>) -> bool {
     type SetFront = unsafe extern "C" fn(*const Psn, u32, u32) -> i32;
     type PostRecord = unsafe extern "C" fn(*const Psn, *const u8) -> i32;
     const USER_GENERATED: u32 = 0x200;
@@ -58,9 +59,10 @@ pub fn bring_to_front(pid: i32, wid: u32) -> bool {
     let Some(psn) = psn(pid) else { return false };
     let set_front: SetFront = unsafe { std::mem::transmute(set_front) };
     let post: PostRecord = unsafe { std::mem::transmute(post) };
-    if unsafe { set_front(&psn, wid, USER_GENERATED) } != 0 {
+    if unsafe { set_front(&psn, wid.unwrap_or(0), USER_GENERATED) } != 0 {
         return false;
     }
+    let Some(wid) = wid else { return true };
     // The window made key: two event records, as the window server sends
     // them for a click, with the window's number in them.
     let mut bytes = [0u8; 0xf8];
@@ -75,14 +77,27 @@ pub fn bring_to_front(pid: i32, wid: u32) -> bool {
     true
 }
 
-/// The system's own ⌘Tab and ⌘⇧Tab switched on or off. The setting
-/// outlives the app, so it is put back on at quit and at every launch.
-/// False when the call is missing.
+type SetEnabled = unsafe extern "C" fn(u32, bool) -> i32;
+
+fn set_enabled() -> Option<SetEnabled> {
+    static F: OnceLock<usize> = OnceLock::new();
+    let f = *F.get_or_init(|| symbol(c"CGSSetSymbolicHotKeyEnabled").map_or(0, |f| f as usize));
+    (f != 0).then(|| unsafe { std::mem::transmute::<usize, SetEnabled>(f) })
+}
+
+/// The call below looked up ahead of the moment it is needed.
+pub fn ready() {
+    set_enabled();
+}
+
+/// The system's own ⌘Tab and ⌘⇧Tab switched on or off (`switcher.rs`, the
+/// one place that calls it). The setting outlives the app. False when the
+/// call is missing, or either was refused; both are asked for whatever the
+/// first answers.
 pub fn set_system_switcher(on: bool) -> bool {
-    type SetEnabled = unsafe extern "C" fn(u32, bool) -> i32;
     const COMMAND_TAB: u32 = 1;
     const COMMAND_SHIFT_TAB: u32 = 2;
-    let Some(f) = symbol(c"CGSSetSymbolicHotKeyEnabled") else { return false };
-    let f: SetEnabled = unsafe { std::mem::transmute(f) };
-    unsafe { f(COMMAND_TAB, on) == 0 && f(COMMAND_SHIFT_TAB, on) == 0 }
+    let Some(f) = set_enabled() else { return false };
+    let (tab, back) = unsafe { (f(COMMAND_TAB, on), f(COMMAND_SHIFT_TAB, on)) };
+    tab == 0 && back == 0
 }

@@ -28,17 +28,18 @@ pub const LANGS: &[(&str, &str, &str)] = &[
 ];
 
 /// What the window's language may be set to, after the system's: each
-/// language by its code, its flag and its letters. Traditional Chinese
+/// language by its code, its flag (`icons/flags/` of the studio's icons) and
+/// its letters. Traditional Chinese
 /// wears Hong Kong's.
 pub const CHOICES: &[(&str, &str, &str)] = &[
-    ("en", "🇺🇸", "EN"),
-    ("zh-Hans", "🇨🇳", "ZH-CN"),
-    ("zh-Hant", "🇭🇰", "ZH-HK"),
-    ("ja", "🇯🇵", "JA"),
-    ("ko", "🇰🇷", "KO"),
-    ("fr", "🇫🇷", "FR"),
-    ("de", "🇩🇪", "DE"),
-    ("es", "🇪🇸", "ES"),
+    ("en", "icons/flags/us.svg", "EN"),
+    ("zh-Hans", "icons/flags/cn.svg", "ZH-CN"),
+    ("zh-Hant", "icons/flags/hk.svg", "ZH-HK"),
+    ("ja", "icons/flags/jp.svg", "JA"),
+    ("ko", "icons/flags/kr.svg", "KO"),
+    ("fr", "icons/flags/fr.svg", "FR"),
+    ("de", "icons/flags/de.svg", "DE"),
+    ("es", "icons/flags/es.svg", "ES"),
 ];
 
 const TABLE: &str = include_str!("../locales/words.json");
@@ -115,6 +116,17 @@ pub fn t(en: &'static str) -> &'static str {
     WORDS.read().ok().and_then(|w| w.as_ref().and_then(|(_, words)| words.get(en).copied())).unwrap_or(en)
 }
 
+/// The language in use, by its code.
+pub fn now() -> &'static str {
+    WORDS.read().ok().and_then(|w| w.as_ref().map(|(lang, _)| *lang)).unwrap_or("en")
+}
+
+/// A phrase kept somewhere other than where it is drawn, marked for the
+/// table and for the test that reads the sources. It is drawn through `t`.
+pub const fn phrase(en: &'static str) -> &'static str {
+    en
+}
+
 /// A phrase with its blanks filled: `{name}` in it, in either language,
 /// takes its value.
 pub fn tf(en: &'static str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
@@ -128,6 +140,15 @@ pub fn tf(en: &'static str, values: &[(&str, &dyn std::fmt::Display)]) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every language's flag is a picture the app carries: a flag not
+    /// carried draws as nothing.
+    #[test]
+    fn every_flag_is_carried() {
+        for (code, flag, _) in CHOICES {
+            assert!(icons::load(flag).is_some(), "{code}'s flag {flag} is carried by nothing");
+        }
+    }
 
     #[test]
     fn languages_are_picked_from_the_systems_order() {
@@ -166,10 +187,10 @@ mod tests {
     #[test]
     fn every_phrase_asked_for_is_in_the_table() {
         let table = table();
-        let sources = [include_str!("main.rs"), include_str!("controller.rs"), include_str!("settings.rs"), include_str!("ui.rs"), include_str!("sys/status_item.rs")];
+        let sources = [include_str!("main.rs"), include_str!("controller.rs"), include_str!("settings.rs"), include_str!("widgets.rs"), include_str!("menu.rs"), include_str!("panel.rs"), include_str!("sys/status_item.rs")];
         let mut asked: Vec<String> = Vec::new();
         for src in sources {
-            for call in ["t", "tf"] {
+            for call in ["t", "tf", "phrase"] {
                 let opener = format!("{call}(");
                 let mut from = 0;
                 while let Some(at) = src[from..].find(&opener).map(|i| i + from) {

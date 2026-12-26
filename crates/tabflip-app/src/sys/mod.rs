@@ -1,9 +1,12 @@
 //! Everything that talks to macOS. The rest of the app sees plain Rust.
 
+pub mod act;
 pub mod ax;
 pub mod focus;
-pub mod status_item;
+pub mod keyboard;
 pub mod private;
+pub mod status_item;
+pub mod switcher;
 pub mod tap;
 pub mod windows;
 
@@ -11,12 +14,18 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSView, NSWindow};
 
 /// A line in `~/Library/Logs/tabflip-dev.log`, in debug builds only: what
-/// the switcher did and how long it took, for a dev build being tried.
+/// the switcher did and how long it took, for a dev build being tried. A
+/// probe copy writes in its own home (`dev.log`).
 pub fn log(line: std::fmt::Arguments) {
     if cfg!(debug_assertions) {
         use std::io::Write as _;
-        let Some(dir) = dirs::home_dir() else { return };
-        let path = dir.join("Library/Logs/tabflip-dev.log");
+        let path = match std::env::var_os("TABFLIP_HOME") {
+            Some(home) => std::path::PathBuf::from(home).join("dev.log"),
+            None => match dirs::home_dir() {
+                Some(dir) => dir.join("Library/Logs/tabflip-dev.log"),
+                None => return,
+            },
+        };
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             let _ = writeln!(f, "{}.{:03} {line}", t.as_secs() % 100_000, t.subsec_millis());
@@ -43,6 +52,28 @@ pub fn forget_trust() {
     log(format_args!("forget_trust {id}: {:?}", out.map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())));
 }
 
+/// The menu of that name is the one the system lists the open windows in.
+/// gpui names it by the English word alone.
+pub fn name_window_menu(name: &str) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    if let Some(menu) = menu_named(name, mtm) {
+        objc2_app_kit::NSApplication::sharedApplication(mtm).setWindowsMenu(Some(&menu));
+    }
+}
+
+/// The menu of that name is the system's Help menu, which has a search of
+/// every menu at its head.
+pub fn name_help_menu(name: &str) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    if let Some(menu) = menu_named(name, mtm) {
+        objc2_app_kit::NSApplication::sharedApplication(mtm).setHelpMenu(Some(&menu));
+    }
+}
+
+fn menu_named(name: &str, mtm: MainThreadMarker) -> Option<objc2::rc::Retained<objc2_app_kit::NSMenu>> {
+    objc2_app_kit::NSApplication::sharedApplication(mtm).mainMenu()?.itemWithTitle(&objc2_foundation::NSString::from_str(name))?.submenu()
+}
+
 /// The settings page in System Settings where Accessibility is granted.
 pub const ACCESSIBILITY_SETTINGS_URL: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
@@ -54,17 +85,56 @@ fn ns_window(window: &gpui::Window) -> Option<objc2::rc::Retained<NSWindow>> {
     view.window()
 }
 
+/// The window kept over every other app's, for a probe: one behind them has
+/// no frames, and a picture of it is of the last it drew.
+pub fn keep_on_top(window: &gpui::Window) {
+    if let Some(native) = ns_window(window) {
+        native.setLevel(objc2_app_kit::NSFloatingWindowLevel);
+    }
+}
+
+/// The window server's number for a window of our own.
+pub fn window_number(window: &gpui::Window) -> Option<u32> {
+    u32::try_from(ns_window(window)?.windowNumber()).ok()
+}
+
+/// A window of our own by its number: whether it is in the Dock, and out of it again.
+pub fn minimized(number: u32) -> bool {
+    own_window(number).is_some_and(|w| w.isMiniaturized())
+}
+
+pub fn bring_back(number: u32) {
+    if let Some(w) = own_window(number) {
+        w.deminiaturize(None);
+    }
+}
+
+fn own_window(number: u32) -> Option<objc2::rc::Retained<NSWindow>> {
+    objc2_app_kit::NSApplication::sharedApplication(MainThreadMarker::new()?).windowWithWindowNumber(number as isize)
+}
+
 /// A message each time Accessibility's list changes, for any app: the
 /// system's own notice, so nothing asks over and over.
 pub fn trust_changes() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    distributed("com.apple.accessibility.api")
+}
+
+/// A message each time another keyboard is chosen, whose letters may be on
+/// other keys.
+pub fn keyboard_changes() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    distributed("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged")
+}
+
+/// A message each time the system tells every app of `name`, for the app's
+/// life.
+fn distributed(name: &str) -> futures::channel::mpsc::UnboundedReceiver<()> {
     use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSOperationQueue, NSString};
     let (tx, rx) = futures::channel::mpsc::unbounded();
     let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
         let _ = tx.unbounded_send(());
     });
     let center = NSDistributedNotificationCenter::defaultCenter();
-    let observer = unsafe { center.addObserverForName_object_queue_usingBlock(Some(&NSString::from_str("com.apple.accessibility.api")), None, Some(&NSOperationQueue::mainQueue()), &block) };
-    // Kept for the app's life.
+    let observer = unsafe { center.addObserverForName_object_queue_usingBlock(Some(&NSString::from_str(name)), None, Some(&NSOperationQueue::mainQueue()), &block) };
     std::mem::forget(observer);
     rx
 }
@@ -82,6 +152,30 @@ pub fn activations() -> futures::channel::mpsc::UnboundedReceiver<()> {
     let observer = unsafe { center.addObserverForName_object_queue_usingBlock(Some(NSWorkspaceDidActivateApplicationNotification), None, None, &block) };
     std::mem::forget(observer);
     rx
+}
+
+/// A message each time an app is gone, hidden or shown again, or a window watched is closed or put away (`ax::Watch`): what the
+/// list shows may have changed.
+pub fn changes() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    use objc2_app_kit::{NSWorkspace, NSWorkspaceDidHideApplicationNotification, NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidUnhideApplicationNotification};
+    use objc2_foundation::NSNotification;
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    let _ = CHANGES.set(tx);
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| changed());
+    for name in unsafe { [NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidHideApplicationNotification, NSWorkspaceDidUnhideApplicationNotification] } {
+        std::mem::forget(unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) });
+    }
+    rx
+}
+
+static CHANGES: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
+
+/// What a change calls. The controller asks whether a round is on.
+pub fn changed() {
+    if let Some(tx) = CHANGES.get() {
+        let _ = tx.unbounded_send(());
+    }
 }
 
 /// The switcher's panel put on screen at the start of a round, at the size it has, still clear and letting the pointer through, so its frames are running by the time the list shows (`Panel::ready`).
@@ -121,6 +215,22 @@ fn place_panel(window: &gpui::Window, width: f64, height: f64) {
     native.setHidesOnDeactivate(false);
     native.setHasShadow(false);
     native.orderFrontRegardless();
+}
+
+/// The panel made `height` points tall with its top where it is: the list grew or shrank while it is up.
+pub fn resize_panel(window: &gpui::Window, height: f64) {
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let Some(native) = ns_window(window) else { return };
+    let was = native.frame();
+    let origin = NSPoint::new(was.origin.x, was.origin.y + was.size.height - height);
+    native.setFrame_display(NSRect::new(origin, NSSize::new(was.size.width, height)), true);
+}
+
+/// How far it is from the panel's top to the foot of what its screen shows.
+pub fn room_under(window: &gpui::Window) -> f64 {
+    let Some(native) = ns_window(window) else { return 0. };
+    let (frame, screen) = (native.frame(), native.screen());
+    screen.map_or(frame.size.height, |s| frame.origin.y + frame.size.height - s.visibleFrame().origin.y)
 }
 
 pub fn hide_panel(window: &gpui::Window) {
@@ -272,11 +382,62 @@ pub fn own_language() -> Option<String> {
 }
 
 /// The app given a language of its own (a bundle's code, `zh-Hans`), or
-/// none, to follow the system's.
+/// none, to follow the system's. A probe copy's choice is its settings' alone:
+/// the defaults are the person's.
 pub fn set_own_language(code: Option<&str>) {
+    if switcher::lets_be() {
+        return;
+    }
     languages::set_own(code);
 }
 
+/// The window hears of the pointer only where the window is what the
+/// pointer is over. AppKit sends every move to the active window, wherever
+/// the pointer is, and what opens from another app's menu bar icon (a
+/// calendar, a list) does not take that from it: with the pointer on such
+/// a panel, what lay under it in the window lit up and showed its label.
+/// The window server is asked which window is in front at that point, of
+/// any app. When it is not this one the window is told once that the
+/// pointer is far outside it, and nothing more until it is back. A move
+/// with a button down is another event, and a drag goes on.
+pub fn hover_only_in_sight() {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSWindow};
+    use objc2_foundation::NSPoint;
+    use std::ptr::NonNull;
+    thread_local! {
+        /// The window last told so, by its number.
+        static TOLD: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    }
+    let seen = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+        let as_it_is = event.as_ptr();
+        let Some(mtm) = objc2::MainThreadMarker::new() else { return as_it_is };
+        let event = unsafe { event.as_ref() };
+        let Some(window) = event.window(mtm) else { return as_it_is };
+        let (ours, at) = (window.windowNumber(), window.convertPointToScreen(event.locationInWindow()));
+        if NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(at, 0, mtm) == ours {
+            TOLD.set(0);
+            return as_it_is;
+        }
+        if TOLD.replace(ours) == ours {
+            return std::ptr::null_mut();
+        }
+        let out = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved,
+            NSPoint::new(-10000., -10000.),
+            event.modifierFlags(),
+            event.timestamp(),
+            ours,
+            None,
+            0,
+            0,
+            0.,
+        );
+        out.map_or(as_it_is, Retained::autorelease_return)
+    });
+    // Kept for as long as the app runs.
+    std::mem::forget(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::MouseMoved, &seen) });
+}
 /// Whether the system has a font family of this name, asked for that family alone. On the main thread; elsewhere it is not asked, and the caller lists the families.
 pub fn has_font_family(name: &str) -> Option<bool> {
     let mtm = MainThreadMarker::new()?;
@@ -284,20 +445,18 @@ pub fn has_font_family(name: &str) -> Option<bool> {
     Some(fonts.availableMembersOfFontFamily(&objc2_foundation::NSString::from_str(name)).is_some())
 }
 
-/// Open a URL in the app the system gives it to.
-pub fn open_url(url: &str) {
+/// Open a URL in the app the system gives it to: whether one took it.
+pub fn open_url(url: &str) -> bool {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
-    if let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) {
-        NSWorkspace::sharedWorkspace().openURL(&url);
-    }
+    NSURL::URLWithString(&NSString::from_str(url)).is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
 }
 
-/// Open a file in the app the system gives it to.
-pub fn open_path(path: &std::path::Path) {
+/// Open a file in the app the system gives it to: whether one took it.
+pub fn open_path(path: &std::path::Path) -> bool {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
-    NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy())));
+    NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy())))
 }
 
 /// A picture of one of the app's own windows, written to `path` as a PNG,

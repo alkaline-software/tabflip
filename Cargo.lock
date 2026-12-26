@@ -2455,6 +2455,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "icons"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "usvg 0.46.0",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5458,12 +5469,14 @@ dependencies = [
  "gpui-component",
  "gpui-component-assets",
  "gpui_platform",
+ "icons",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-service-management",
  "raw-window-handle",
  "resvg 0.46.0",
+ "rust-embed",
  "serde_json",
  "tabflip-core",
 ]

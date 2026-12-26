@@ -1,54 +1,84 @@
-//! Our own icons and pictures, over the set gpui-component ships.
+//! The pictures the window draws, from three places in turn.
 //!
-//! `Icon::default().path(…)` and `img(…)` resolve through the app's
-//! `AssetSource`; this answers for the files named in `OWN` and hands
-//! everything else to the bundled set. The icons are Tabler's outline
-//! icons (MIT, `TABLER-LICENSE` beside them). A file not named in `OWN`
-//! draws nothing, and nothing says so.
+//! `Icon::new(IconName::…)` and `Icon::default().path(…)` resolve through
+//! the app's `AssetSource`, and this one asks:
+//!
+//! - what Tabflip carries itself, in `assets/`: `icon/`, the app's own
+//!   icon at each size `scripts/make-icon.sh` writes. `icons/` holds the menu
+//!   bar item's picture alone, which the system draws (`sys::status_item`);
+//!   an icon of the window put there stands in for the studio's of its name;
+//! - the studio's icons (`icons`), the same in every product;
+//! - the toolkit's own set.
+//!
+//! The folders are built in whole, so a file put there is served: no list
+//! to keep beside them.
 
 use std::borrow::Cow;
 
 use gpui::{AssetSource, Result, SharedString};
 
-pub struct Assets;
+#[derive(rust_embed::RustEmbed)]
+#[folder = "assets"]
+#[include = "icons/**"]
+#[include = "icon/icon-512.png"]
+pub struct Own;
 
-const OWN: &[(&str, &[u8])] = &[
-    ("icon/app-large.png", include_bytes!("../assets/icon/icon-512.png")),
-    ("icons/book-open.svg", include_bytes!("../assets/icons/book-open.svg")),
-    ("icons/check.svg", include_bytes!("../assets/icons/check.svg")),
-    ("icons/chevron-up.svg", include_bytes!("../assets/icons/chevron-up.svg")),
-    ("icons/chevrons-up-down.svg", include_bytes!("../assets/icons/chevrons-up-down.svg")),
-    ("icons/close.svg", include_bytes!("../assets/icons/close.svg")),
-    ("icons/download.svg", include_bytes!("../assets/icons/download.svg")),
-    ("icons/external-link.svg", include_bytes!("../assets/icons/external-link.svg")),
-    ("icons/file-text.svg", include_bytes!("../assets/icons/file-text.svg")),
-    ("icons/github.svg", include_bytes!("../assets/icons/github.svg")),
-    ("icons/globe.svg", include_bytes!("../assets/icons/globe.svg")),
-    ("icons/info.svg", include_bytes!("../assets/icons/info.svg")),
-    ("icons/key-command.svg", include_bytes!("../assets/icons/key-command.svg")),
-    ("icons/key-option.svg", include_bytes!("../assets/icons/key-option.svg")),
-    ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
-    ("icons/logout.svg", include_bytes!("../assets/icons/logout.svg")),
-    ("icons/pencil.svg", include_bytes!("../assets/icons/pencil.svg")),
-    ("icons/redo-2.svg", include_bytes!("../assets/icons/redo-2.svg")),
-    ("icons/rotate.svg", include_bytes!("../assets/icons/rotate.svg")),
-    ("icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
-    ("icons/shield.svg", include_bytes!("../assets/icons/shield.svg")),
-    ("icons/sparkles.svg", include_bytes!("../assets/icons/sparkles.svg")),
-    ("icons/triangle-alert.svg", include_bytes!("../assets/icons/triangle-alert.svg")),
-];
+pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if let Some((_, bytes)) = OWN.iter().find(|(p, _)| *p == path) {
-            return Ok(Some(Cow::Borrowed(bytes)));
+        if let Some(own) = Own::get(path).map(|f| f.data).or_else(|| icons::load(path)) {
+            return Ok(Some(own));
         }
         gpui_component_assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut v = gpui_component_assets::Assets.list(path)?;
-        v.extend(OWN.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| SharedString::from(*p)));
+        v.extend(icons::list(path));
+        v.extend(Own::iter().filter(|p| p.starts_with(path)).map(|p| SharedString::from(p.into_owned())));
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every icon the window names by path is carried: one that is not
+    /// draws nothing, and nothing says so.
+    #[test]
+    fn every_named_icon_is_carried() {
+        let missing = icons::missing(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), |path| Assets.load(path).ok().flatten().is_some());
+        assert!(missing.is_empty(), "carried by nothing: {missing:?}");
+    }
+
+    /// A button's icon moves under the pointer and a segment's as it is
+    /// chosen: all of them, or the one that does not reads as broken.
+    #[test]
+    fn no_icon_stands_still_among_the_moving() {
+        let still = icons::moving::unmoved(concat!(env!("CARGO_MANIFEST_DIR"), "/src"), &["choice_pill", "small_pill", "lively"], &["segmented", "strip_button"]);
+        assert!(still.is_empty(), "nothing to play: {still:?}; name them in the icons' draw/motion.txt, and a segment's in on.txt too");
+    }
+
+    /// One thing has one icon, in every menu and every row. The names listed
+    /// say two things.
+    #[test]
+    fn a_name_has_one_icon() {
+        const SAID_OF_TWO: &[&str] = &[];
+        let apart: Vec<_> = icons::told_apart(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).into_iter().filter(|(name, _)| !SAID_OF_TWO.contains(&name.as_str())).collect();
+        assert!(apart.is_empty(), "{apart:#?}");
+    }
+
+    /// What the toolkit draws by itself is of the studio's set too.
+    #[test]
+    fn the_toolkits_icons_are_the_studios() {
+        let theirs: Vec<_> = gpui_component_assets::Assets.list("icons/").unwrap().into_iter().filter(|p| p.ends_with(".svg") && icons::load(p).is_none()).collect();
+        assert!(theirs.is_empty(), "the toolkit's own: {theirs:?}");
+    }
+
+    #[test]
+    fn the_app_icon_is_carried() {
+        assert!(Own::get("icon/icon-512.png").is_some(), "run scripts/make-icon.sh");
     }
 }

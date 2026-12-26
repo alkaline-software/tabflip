@@ -6,6 +6,7 @@
 //! without a Mac.
 
 pub mod config;
+pub mod keys;
 pub mod label;
 pub mod look;
 pub mod order;

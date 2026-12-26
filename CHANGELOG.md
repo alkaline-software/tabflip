@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.6
+
+1. **Quit, hide, close and minimize from the list.** While the list is up, Q, H, W and M do to the chosen window or its app what they do with ⌘ everywhere else. The list stays, and letting go afterward leaves things as you put them.
+2. **Apps with no window** are in the list too, after the windows, as in the Mac's own ⌘Tab.
+3. **Apps to leave out.** Settings, Customize has a list of apps that never show.
+4. **Your ⌘Tab is safe.** After a crash, a forced quit or Accessibility switched off, the Mac's own ⌘Tab comes back by itself.
+5. **A quick press after opening a new window** goes to the window you were in before it.
+6. **Updates in the menu.** The menu bar's menu checks for updates and names a newer version while one waits.
+7. **New icons**, the studio's own, and hovers that fade.
+8. **Settings are in the list** while they are open, and an update never puts your choices back.
+
 ## v0.2.5
 
 1. **Nothing moves when you press.** Checking for updates answers beside the Updates row's name and the words fade after a few seconds, and a refused Open at login passes the same way while the switch goes back off.
