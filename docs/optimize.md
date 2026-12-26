@@ -13,6 +13,8 @@ About keeping Tabflip fast and light: the three aims of a pass, how one is done,
 - **A frame is timed to a `canvas` painted last,** never to `on_next_frame`, which comes back at the display's next frame, 16.7 ms, whatever the frame cost.
 - **A face is asked for by its family's name** (`sys::has_font_family`), never found by listing every installed family, which took 144 ms of every launch.
 - **A child process only when its answer is needed.** `pgrep` costs 26 ms; `config::home` runs it only at the launch that has a folder to move.
+- **A question to the system is timed as it is met,** once in a turn of the run loop. Asked again at once, AppKit answers from what it keeps for the turn: the running apps read 0.15 ms that way and cost 8 ms at each press.
+- **What the person's finger waits for runs at the person's priority.** A thread of one's own starts at the default one, behind every build on the Mac.
 - **At rest, nothing wakes.** With Settings closed Tabflip is at 0% with no idle wakeups. A passing note's timers are two one-shot timers set at its first draw, never a clock; the hourly look at whether an update is due is the one timer that repeats.
 
 ## A pass
@@ -29,6 +31,40 @@ About keeping Tabflip fast and light: the three aims of a pass, how one is done,
 ## Log
 
 Newest first.
+
+### v0.2.6, 2026-12-27
+
+Covered `b4e1ab1..f60bcda` and the commit that adds this entry: gpui 0.3.0 and the toolkit 1.1.0, ⌘Tab given back and its guard, the letters, the apps with no window, the apps to leave out, the menus, the studio's icons and motion. And what the last pass left: a round's look.
+
+Looked at: a round from the press to the first painted frame, part by part; the look; a frame of the list; the picker of apps and what Settings ask at a frame; launch; memory over 340 rounds and 90 openings of Settings, and at rest; the guard; the binary. Measured in dev builds with a stopwatch, on small apps made for it (30 windows) and, for the look, on what ran on the Mac (25 apps, 12 windows), old and new turn about. The Mac was busy with other builds all along (load 9 to 150): each figure is a median, with the 10th and 90th percentile.
+
+| What | Before | After |
+|---|---|---|
+| The press to the list's first painted frame (33 rounds each) | 155.3 ms (150.1 to 158.6) | 138.5 ms (136.7 to 139.9) |
+| The press to the list being told to show, 120 of it the delay | 138.2 ms (135.3 to 141.5) | 122.2 ms (121.3 to 125.3) |
+| The main thread held as a round begins (33) | 11.9 ms (10.0 to 14.9) | 0.19 ms (0.18 to 0.21) |
+| The press to the round's own look in, which a quick press waits for (33) | 16.6 ms (14.2 to 62.5) | 12.6 ms (11.4 to 19.2) |
+| The main thread held as the picker of apps opens | 24 to 28 ms, 93 the first time | none |
+| The release's binary | 27.5 MB | 19.9 MB |
+
+- **Which processes are apps was asked on the main thread at every press.** AppKit asks each of the 204 anew once a turn of the run loop: 7 to 8 ms, and the window server's stack 1 to 8 ms more. The list's delay began after both. All of it is off the main thread now (`Controller::look`), the windows of the last look are listed as soon as the stack is in, and the delay counts from the press. The remembered windows are left out of a round where the app in front is new since that look: with no row for it, a quick press stayed where it was, found by trying it (`Controller::remembered`).
+- **The look's threads ran at the default priority**, behind the Mac's other work (`windows::waited_for`).
+- **Each window was asked four questions**, each a trip to its app; now one (`ax::Element::values`). On the Mac's own apps the list of windows took 3.4 ms (2.8 to 8.6) before and 3.0 ms (2.3 to 15.8) after, within the noise.
+- **The names of the apps left out were asked of the system at every frame** of Settings, 0.1 ms an app and 39 ms the first time. They are kept while Settings are open.
+- **Two SVG engines were linked in**, ours for the menu's icons beside the one gpui has: 1.9 MB. The rest of what the binary lost is the program linked as one (`lto = "fat"`, one codegen unit), for the same work of the processor (572 s of it, 520 before) on fewer cores.
+
+Left as it is:
+
+- From the list told to show to its first painted frame, 15 ms: the display link starts from rest. The list fades in by the clock, so a frame drawn sooner would be drawn clear.
+- A frame of the list, 30 windows: 0.25 ms (0.22 to 0.28). It makes two strings a row in sight; nothing to see in the figure.
+- Launch, `main` to the menu bar item: about 140 to 165 ms at this load, 137 in the last pass.
+- Memory, the release's build in a bundle: 22 MB at rest and 40 MB once the list has shown. Rounds three a second hold up to 160 MB of the graphics driver's, given back within seconds of rest; after 90 openings of Settings, 34 MB. No idle wakeups, 0.0%.
+- The guard: 1.4 MB and no wakeups.
+
+Left for later:
+
+- Most of the binary is the toolkit: gpui's image decoders and the toolkit's editor among it, used or not. It is upstream's.
+- A press as the person's finger makes it, through the tap, was not timed: a probe copy has none.
 
 ### v0.2.5, 2026-12-09
 

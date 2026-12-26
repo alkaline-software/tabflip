@@ -99,6 +99,8 @@ pub struct Settings {
     language_at: Rc<Cell<Option<Bounds<Pixels>>>>,
     left_out_at: Rc<Cell<Option<Bounds<Pixels>>>>,
     before: Option<FocusHandle>,
+    /// The apps to choose from, on their way.
+    asking: Option<Task<()>>,
     /// How many lines the shortcut's own takes in a language, found once.
     lines: Cell<Option<(&'static str, f32)>>,
     _subscriptions: Vec<Subscription>,
@@ -152,6 +154,7 @@ impl Settings {
             language_at: Rc::default(),
             left_out_at: Rc::default(),
             before: None,
+            asking: None,
             lines: Cell::default(),
             _subscriptions: vec![observe, changes, back],
         }
@@ -326,6 +329,7 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
             return;
         }
     }
+    sys::windows::forget_names();
     // In the Dock before the window opens, so it opens in front.
     sys::in_dock(true);
     let bounds = Bounds::centered(None, size(WINDOW_W, WINDOW_H), cx);
@@ -593,7 +597,11 @@ impl Settings {
                 .cursor_pointer()
                 .lights_or(light, active, theme.sidebar_accent.opacity(0.6), theme.sidebar_accent)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    // A list that came in as the press was made belongs to the page left.
+                    if this.menus.open.is_some() {
+                        this.close_menu(window, cx);
+                    }
                     this.controller.update(cx, |c, cx| {
                         c.section = key;
                         cx.notify();
@@ -854,7 +862,7 @@ impl Settings {
         let go = |id: &'static str, icon: &'static str, label: &'static str, url: String| small_pill(id, icon, label, Press::Quiet, false, &theme).h(px(28.)).on_click(move |_, _, cx| open(&url, cx));
         let pills = h_flex().w_full().justify_center().pt(px(4.)).gap(px(8.)).child(go("about-source", "icons/github.svg", "GitHub", site.clone())).child(go("about-notes", "icons/file-text.svg", t("Release Notes"), update::release_page(current))).child(small_pill("about-licenses", "icons/book-open.svg", t("Licenses"), Press::Quiet, false, &theme).h(px(28.)).on_click(|_, _, cx| {
             if !crate::licenses::show() {
-                controller::get(cx).update(cx, |c, cx| c.say(tf("Nothing here opens {what}.", &[("what", &"licenses.txt")]), cx));
+                controller::get(cx).update(cx, |c, cx| c.say(tf("No app on this computer opens {what}", &[("what", &"licenses.txt")]), cx));
             }
         })).into_any_element();
 
@@ -1018,26 +1026,28 @@ impl Settings {
         self.toggle("language", self.language_at.get(), false, entries, window, cx);
     }
 
-    /// The apps running that the list would have, and those left out already, running or not, by their names.
+    /// The apps running that the list would have, and those left out already, running or not, by their names: asked off the main thread, and the list opens as they are in. A second press before that takes the first back.
     fn toggle_left_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut entries: Vec<Entry> = Vec::new();
-        if !self.menus.is_open("left-out") {
-            let out = self.controller.read(cx).config.left_out.clone();
-            let picture = |png: Option<Vec<u8>>| Sign::App(png.map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))));
-            for app in sys::windows::apps() {
-                // An app may run twice, and one with no bundle cannot be told apart from another.
-                if !app.bundle_id.is_empty() && entries.iter().all(|e| *e.id != *app.bundle_id) {
-                    entries.push(Entry { sign: picture(sys::windows::icon_png(app.pid, 34.)), chosen: out.contains(&app.bundle_id), id: app.bundle_id.into(), label: app.name.into(), apart: false });
-                }
-            }
-            for id in out {
-                if entries.iter().all(|e| *e.id != *id) {
-                    entries.push(Entry { sign: picture(sys::windows::bundle_icon_png(&id, 34.)), label: sys::windows::app_name(&id).into(), id: id.into(), chosen: true, apart: false });
-                }
-            }
-            entries.sort_by_key(|e| e.label.to_lowercase());
+        if self.menus.is_open("left-out") {
+            return self.close_menu(window, cx);
         }
-        self.toggle("left-out", self.left_out_at.get(), true, entries, window, cx);
+        if self.asking.take().is_some() {
+            return;
+        }
+        let section = self.controller.read(cx).section;
+        let out = self.controller.read(cx).config.left_out.clone();
+        let asked = cx.background_executor().spawn_with_priority(Priority::High, async move { (sys::windows::choices(&out, 34.), out) });
+        self.asking = Some(cx.spawn_in(window, async move |this, cx| {
+            let (choices, out) = asked.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.asking = None;
+                if this.controller.read(cx).section != section {
+                    return;
+                }
+                let entries = choices.into_iter().map(|c| Entry { sign: Sign::App(c.icon.map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png)))), chosen: out.contains(&c.id), id: c.id.into(), label: c.name.into(), apart: false }).collect();
+                this.toggle("left-out", this.left_out_at.get(), true, entries, window, cx);
+            });
+        }));
     }
 
     /// A press on a field: its list opens, or, open, closes. The list has the keyboard while it is open, and what had it before has it back.

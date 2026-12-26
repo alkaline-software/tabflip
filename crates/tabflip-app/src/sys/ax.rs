@@ -20,6 +20,7 @@ extern "C" {
     fn AXUIElementCreateApplication(pid: i32) -> Ref;
     fn AXUIElementCreateSystemWide() -> Ref;
     fn AXUIElementCopyAttributeValue(element: Ref, attribute: Ref, value: *mut Ref) -> i32;
+    fn AXUIElementCopyMultipleAttributeValues(element: Ref, attributes: Ref, options: u32, values: *mut Ref) -> i32;
     fn AXUIElementSetAttributeValue(element: Ref, attribute: Ref, value: Ref) -> i32;
     fn AXUIElementPerformAction(element: Ref, action: Ref) -> i32;
     fn AXUIElementSetMessagingTimeout(element: Ref, seconds: f32) -> i32;
@@ -121,6 +122,24 @@ impl Drop for Value {
     }
 }
 
+/// What an element said to several questions asked as one (`Element::values`), by their places.
+pub struct Said(Option<objc2::rc::Retained<NSArray>>);
+
+impl Said {
+    fn at(&self, i: usize) -> Option<objc2::rc::Retained<objc2::runtime::AnyObject>> {
+        let all = self.0.as_ref()?;
+        (i < all.count()).then(|| all.objectAtIndex(i))
+    }
+
+    pub fn string(&self, i: usize) -> Option<String> {
+        self.at(i)?.downcast_ref::<NSString>().map(|s| s.to_string())
+    }
+
+    pub fn bool(&self, i: usize) -> Option<bool> {
+        self.at(i)?.downcast_ref::<NSNumber>().map(|n| n.boolValue())
+    }
+}
+
 fn name(text: &str) -> objc2::rc::Retained<NSString> {
     NSString::from_str(text)
 }
@@ -149,10 +168,16 @@ impl Element {
         (err == 0 && !out.is_null()).then(|| Value(out))
     }
 
-    pub fn string(&self, attribute: &str) -> Option<String> {
-        let v = self.copy(attribute)?;
-        let obj = unsafe { &*(v.0 as *const objc2::runtime::AnyObject) };
-        obj.downcast_ref::<NSString>().map(|s| s.to_string())
+    /// Several attributes in one question. Each is a trip to the app and back, and a window has four to tell of: thirty windows were a hundred and twenty trips. One the app has no answer for is no string and no number here, as asked alone.
+    pub fn values<const N: usize>(&self, attributes: [&str; N]) -> Said {
+        let names = NSArray::from_retained_slice(&attributes.map(name));
+        let mut out: Ref = std::ptr::null_mut();
+        let err = unsafe { AXUIElementCopyMultipleAttributeValues(self.0, objc2::rc::Retained::as_ptr(&names) as Ref, 0, &mut out) };
+        if err != 0 || out.is_null() {
+            return Said(None);
+        }
+        // Copied, so owned here.
+        Said(unsafe { objc2::rc::Retained::from_raw(out as *mut NSArray) })
     }
 
     pub fn bool(&self, attribute: &str) -> Option<bool> {

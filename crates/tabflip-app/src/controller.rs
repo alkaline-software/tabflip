@@ -52,8 +52,11 @@ pub struct Controller {
     pub asked: HashSet<Is>,
     /// The apps asked to quit in this round: with their windows gone they are on their way, and not apps with no window.
     quitting: HashSet<i32>,
-    /// The windows as last looked at, shown at once while a round's own look is taken.
+    /// The windows and the apps as last looked at, shown at once while a round's own look is taken.
     known: Vec<Win>,
+    known_apps: Vec<Running>,
+    /// When the shortcut was pressed: the list's delay counts from there.
+    pressed: Instant,
     /// The windows and the apps as they were last used.
     recent: Recent,
     recent_apps: Recent,
@@ -124,6 +127,8 @@ enum UpdateEvent {
 
 /// What one look at the windows found (`Controller::look`).
 struct Look {
+    /// The apps that are running and are in the list.
+    apps: Vec<Running>,
     windows: Vec<Win>,
     stack: Vec<u32>,
     focused: Option<u32>,
@@ -133,9 +138,8 @@ struct Look {
     held: Vec<u32>,
 }
 
-/// What is asked on the main thread as a round begins: the apps that are running and are in the list, the one in front, and Tabflip's own window while it is open.
+/// What is asked on the main thread as a round begins: the app in front, and Tabflip's own window while it is open. The rest is asked off it (`Controller::look`): which of two hundred processes are apps took 8 ms there, and the window server's stack up to as much, by which each list came late.
 struct Here {
-    apps: Vec<Running>,
     front: Option<i32>,
     own: Option<Win>,
 }
@@ -163,6 +167,8 @@ impl Controller {
             asked: HashSet::new(),
             quitting: HashSet::new(),
             known: Vec::new(),
+            known_apps: Vec::new(),
+            pressed: Instant::now(),
             recent: Recent::default(),
             recent_apps: Recent::default(),
             icons: HashMap::new(),
@@ -318,7 +324,10 @@ impl Controller {
             return;
         }
         let effect = match key {
-            Key::Trigger { back } => self.switcher.trigger(back),
+            Key::Trigger { back } => {
+                self.pressed = Instant::now().checked_sub(ago).unwrap_or_else(Instant::now);
+                self.switcher.trigger(back)
+            }
             Key::Step(by) => self.switcher.step(by),
             Key::Release => self.switcher.release(),
             Key::Escape => self.switcher.cancel(),
@@ -444,13 +453,13 @@ impl Controller {
         let round = self.switcher.round();
         let here = self.here(cx);
         let held = self.windows.iter().filter_map(|w| w.id).collect();
-        let listing = Self::look(here.apps.clone(), held, cx);
+        let listing = self.look(held, None, cx);
         cx.spawn(async move |this, cx| {
             let mut look = listing.await;
             let _ = this.update(cx, |c, cx| {
                 c.looking = false;
                 c.looked(&mut look, &here);
-                c.listed(round, look.windows, &look.stack, &here, true, cx);
+                c.listed(round, look.windows, &look.apps, &look.stack, &here, true, cx);
                 if std::mem::take(&mut c.look_again) {
                     c.look_anew(cx);
                 }
@@ -459,36 +468,32 @@ impl Controller {
         .detach();
     }
 
-    /// The apps in the list, the one in front and Tabflip's own window, asked on the main thread.
+    /// The app in front and Tabflip's own window, asked on the main thread.
     fn here(&self, cx: &App) -> Here {
-        let mut apps = sys::windows::apps();
-        apps.retain(|a| !self.config.leaves_out(&a.bundle_id));
-        Here { apps, front: sys::windows::front(), own: crate::settings::as_row(cx) }
+        Here { front: sys::windows::front(), own: crate::settings::as_row(cx) }
     }
 
-    /// A round begins: the delay before the list shows starts. The windows last looked at are listed at once, those still on screen or put away, and a fresh look is taken off the main thread to replace them: an app slow to answer never keeps the list from showing. The window in front is remembered as the latest used when the look comes back; until then it is ranked by the stack, where it is first.
+    /// A round begins: the delay before the list shows starts, from the press itself. The windows last looked at are listed as soon as the window server says which are still on screen, and a fresh look, taken off the main thread, replaces them: an app slow to answer never keeps the list from showing. The window in front is remembered as the latest used when the look comes back; until then it is ranked by the stack, where it is first.
     fn begin(&mut self, round: u64, cx: &mut Context<Self>) {
         self.ready_panel(cx);
         self.asked.clear();
         self.quitting.clear();
         self.look_again = false;
         let here = self.here(cx);
-        if !self.known.is_empty() {
-            let stack = sys::windows::on_screen();
-            let running: HashSet<i32> = here.apps.iter().map(|a| a.pid).collect();
-            let known = self.known.iter().filter(|w| running.contains(&w.pid) && (w.minimized || w.app_hidden || w.id.is_some_and(|n| stack.contains(&n)))).cloned().collect();
-            self.listed(round, known, &stack, &here, false, cx);
-        }
-        let listing = Self::look(here.apps.clone(), Vec::new(), cx);
+        let (seen, stack) = futures::channel::oneshot::channel();
+        let listing = self.look(Vec::new(), Some(seen), cx);
         cx.spawn(async move |this, cx| {
+            if let Ok(stack) = stack.await {
+                let _ = this.update(cx, |c, cx| c.remembered(round, &stack, &here, cx));
+            }
             let mut look = listing.await;
             let _ = this.update(cx, |c, cx| {
                 c.looked(&mut look, &here);
-                c.listed(round, look.windows, &look.stack, &here, true, cx);
+                c.listed(round, look.windows, &look.apps, &look.stack, &here, true, cx);
             });
         })
         .detach();
-        let delay = Duration::from_millis(self.config.appear_delay_ms());
+        let delay = Duration::from_millis(self.config.appear_delay_ms()).saturating_sub(self.pressed.elapsed());
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |c, cx| {
@@ -499,15 +504,43 @@ impl Controller {
         .detach();
     }
 
-    /// The windows, the on-screen stack and the window in front, read off the main thread.
-    fn look(apps: Vec<Running>, held: Vec<u32>, cx: &mut Context<Self>) -> Task<Look> {
-        cx.background_spawn(async move {
+    /// The windows of the last look, those still on screen or put away, of the apps still running. Not where the app in front is one that look did not have, opened since: with no row for where the person is, the count of the steps would begin at the next one (`Switcher::enter`), and a quick press go nowhere. One left out of the list has no row in any look.
+    fn remembered(&mut self, round: u64, stack: &[u32], here: &Here, cx: &mut Context<Self>) {
+        if self.known.is_empty() || self.switcher.is_fresh() {
+            return;
+        }
+        let apps: Vec<Running> = self.known_apps.iter().filter(|a| !self.config.leaves_out(&a.bundle_id) && sys::windows::runs(a.pid)).cloned().collect();
+        let running: HashSet<i32> = apps.iter().map(|a| a.pid).collect();
+        let has_row = |pid| running.contains(&pid) || here.own.as_ref().is_some_and(|w| w.pid == pid);
+        if here.front.is_some_and(|pid| !has_row(pid) && !sys::windows::bundle_id(pid).is_some_and(|id| self.config.leaves_out(&id))) {
+            return;
+        }
+        let known = self.known.iter().filter(|w| running.contains(&w.pid) && (w.minimized || w.app_hidden || w.id.is_some_and(|n| stack.contains(&n)))).cloned().collect();
+        self.listed(round, known, &apps, stack, here, false, cx);
+    }
+
+    /// The apps, their windows, the on-screen stack and the window in front, read off the main thread, ahead of what else waits there: the person's finger is on the key. The stack, in first, goes to `seen` at once.
+    fn look(&self, held: Vec<u32>, seen: Option<futures::channel::oneshot::Sender<Vec<u32>>>, cx: &mut Context<Self>) -> Task<Look> {
+        let left_out = self.config.left_out.clone();
+        cx.background_executor().spawn_with_priority(Priority::High, async move {
             let started = std::time::Instant::now();
-            let stack = sys::windows::on_screen();
+            let (apps, focused, stack) = std::thread::scope(|scope| {
+                let apps = scope.spawn(|| {
+                    sys::windows::waited_for();
+                    sys::windows::apps()
+                });
+                let focused = scope.spawn(sys::windows::focused);
+                let stack = sys::windows::on_screen();
+                if let Some(seen) = seen {
+                    let _ = seen.send(stack.clone());
+                }
+                let mut apps = apps.join().unwrap_or_default();
+                apps.retain(|a| !left_out.contains(&a.bundle_id));
+                (apps, focused.join().ok().flatten(), stack)
+            });
             let (windows, silent) = sys::windows::list(&apps, &stack, &held);
-            let focused = sys::windows::focused();
             sys::log(format_args!("looked: {} apps, {} on screen, {} windows, {} silent in {:?}", apps.len(), stack.len(), windows.len(), silent.len(), started.elapsed()));
-            Look { windows, stack, focused, silent, held }
+            Look { apps, windows, stack, focused, silent, held }
         })
     }
 
@@ -520,7 +553,8 @@ impl Controller {
             self.recent.touch(id);
         }
         self.known = look.windows.clone();
-        let running: HashSet<i32> = here.apps.iter().map(|a| a.pid).chain(here.own.as_ref().map(|w| w.pid)).collect();
+        self.known_apps = look.apps.clone();
+        let running: HashSet<i32> = look.apps.iter().map(|a| a.pid).chain(here.own.as_ref().map(|w| w.pid)).collect();
         self.icons.retain(|pid, _| running.contains(pid));
         for pid in running {
             self.icon(pid);
@@ -533,7 +567,7 @@ impl Controller {
             return;
         }
         let here = self.here(cx);
-        let listing = Self::look(here.apps.clone(), Vec::new(), cx);
+        let listing = self.look(Vec::new(), None, cx);
         cx.spawn(async move |this, cx| {
             let mut look = listing.await;
             let _ = this.update(cx, |c, _| c.looked(&mut look, &here));
@@ -542,13 +576,13 @@ impl Controller {
     }
 
     /// The round's windows with the apps that have none, put in order and labeled: the round's own look when `fresh`, else the ones remembered from the last, which can be shown but not picked from (`Switcher::remembered`). A look taken again while the list is up leaves what stays in its place (`order::steady`), and what went is handed to the panel to go in motion.
-    fn listed(&mut self, round: u64, mut rows: Vec<Win>, stack: &[u32], here: &Here, fresh: bool, cx: &mut Context<Self>) {
+    fn listed(&mut self, round: u64, mut rows: Vec<Win>, apps: &[Running], stack: &[u32], here: &Here, fresh: bool, cx: &mut Context<Self>) {
         if round != self.switcher.round() || !self.switcher.is_active() {
             return;
         }
         rows.extend(here.own.clone());
         let with: HashSet<i32> = rows.iter().map(|w| w.pid).collect();
-        rows.extend(here.apps.iter().filter(|a| !with.contains(&a.pid) && !self.quitting.contains(&a.pid)).map(Win::alone));
+        rows.extend(apps.iter().filter(|a| !with.contains(&a.pid) && !self.quitting.contains(&a.pid)).map(Win::alone));
         // A window an app lists twice is one row.
         let mut seen = HashSet::new();
         rows.retain(|w| seen.insert(w.is));
@@ -1013,7 +1047,7 @@ impl Controller {
     /// A page or a place of the system's opened, or a word where nothing takes it.
     pub fn open(&mut self, url: &str, cx: &mut Context<Self>) {
         if !sys::open_url(url) {
-            self.say(tf("Nothing here opens {what}.", &[("what", &url)]), cx);
+            self.say(tf("No app on this computer opens {what}", &[("what", &url)]), cx);
         }
     }
 

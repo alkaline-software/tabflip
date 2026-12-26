@@ -34,7 +34,7 @@ const MONO = '"JetBrains Mono", Menlo, monospace';
 const KEYS = 'system-ui, -apple-system, sans-serif';
 
 const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
+let ctx = canvas.getContext('2d');
 const icon = new Image();
 // From a file the icon would taint the canvas, and no frame could be read
 // back: the renderer hands it in as data (ICON).
@@ -151,6 +151,22 @@ function words(text, x, y, font, color, align = 'left') {
   return ctx.measureText(text).width;
 }
 
+// What fades is drawn whole on a sheet of its own, and the sheet laid down paler: WebKit draws what has a shadow at full strength whatever the alpha, and windows drawn paler one by one show through each other.
+const sheet = document.createElement('canvas');
+function faded(alpha, paint) {
+  if (alpha <= 0) return;
+  if (alpha >= 1) return paint();
+  sheet.width = canvas.width; sheet.height = canvas.height;
+  const page = ctx;
+  ctx = sheet.getContext('2d');
+  ctx.setTransform(page.getTransform());
+  paint();
+  ctx = page;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = alpha;
+  ctx.drawImage(sheet, 0, 0);
+  ctx.restore();
+}
+
 function header() {
   if (icon.complete && icon.naturalWidth) ctx.drawImage(icon, 78, 66, 84, 84);
   words('Tabflip', 182, 128, `400 54px ${SERIF}`, INK);
@@ -241,10 +257,13 @@ function list(t) {
   let a, rise;
   if (rd.closing !== undefined) { a = 1 - rd.closing; rise = 0; }
   else { const k = QUINT(span(rd.shown, APPEAR, IN)); a = k; rise = (1 - k) * 8; }
-  if (a <= 0) return;
+  faded(a, () => rows(rd, rise));
+}
+
+function rows(rd, rise) {
   const rowH = 50, pad = 8, w = 470, n = rd.order.length;
   const h = n * rowH + pad * 2, x = S.x + S.w / 2 - w / 2, y = S.y + S.h * 0.42 - h / 2 + rise;
-  ctx.save(); ctx.globalAlpha = a;
+  ctx.save();
   ctx.shadowColor = 'rgba(30, 28, 24, 0.18)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
   rr(x, y, w, h, 16); ctx.fillStyle = '#FBFBFA'; ctx.fill();
   ctx.shadowColor = 'transparent';
@@ -294,9 +313,9 @@ function draw(t) {
   header();
   screen(t);
   const order = stack(t), [lit, glow] = brought(t);
-  ctx.save(); ctx.globalAlpha = windowsAlpha(t);
-  for (let i = order.length - 1; i >= 0; i--) windowSketch(WINDOWS[order[i]], i, order[i] === lit ? glow : 0);
-  ctx.restore();
+  faded(windowsAlpha(t), () => {
+    for (let i = order.length - 1; i >= 0; i--) windowSketch(WINDOWS[order[i]], i, order[i] === lit ? glow : 0);
+  });
   list(t);
   legend(t);
 }

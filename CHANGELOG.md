@@ -10,6 +10,7 @@
 6. **Updates in the menu.** The menu bar's menu checks for updates and names a newer version while one waits.
 7. **New icons**, the studio's own, and hovers that fade.
 8. **Settings are in the list** while they are open, and an update never puts your choices back.
+9. **The list comes up sooner** after the press.
 
 ## v0.2.5
 
