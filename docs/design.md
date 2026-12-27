@@ -194,7 +194,7 @@ Settings, Tabflip's only window, laid out as the Mac's own settings are: a rail 
 - **A button** is `widgets::choice_pill`, in one of two kinds (`Press`): quiet, the default, for one of several and for the way out; primary, filled with the accent, for the one thing a page waits on (Allow, Update to x). Under About's card it is the smaller pill.
 - **A switch** is for on or off, at a press anywhere on it.
 - **A segmented control** is for a choice among a few: a muted track, the choice on a raised plate that slides from the old choice to the new (`segmented`).
-- **A list of many** (the language, the apps to leave out) drops down from a field (`menu.rs`), or up where there is more room: the window's own card, rising in as it fades in and fading out where it was, over a clear layer any press puts away, a second press on the field among them. It has the keyboard while it is open: the arrows, a letter for the next row that begins with it, Return or Space for the one lit, Escape to put it away, and nothing under it hears a key. The toolkit's popover has no way out but at once.
+- **A list of many** (the language, the apps to leave out) drops down from a field (`menu.rs`), or up where there is more room: the window's own card, fading in and out where it stands, over a clear layer any press puts away, a second press on the field among them. It has the keyboard while it is open: the arrows, a letter for the next row that begins with it, Return or Space for the one lit, Escape to put it away, and nothing under it hears a key. The toolkit's popover has no way out but at once.
 - **A field** (the hex color) sits in a wrapper that tracks the focus.
 - **A hover's label** (a swatch's color name) is the toolkit's managed tooltip, which comes in and slides to the next element on the row.
 - **A key** shown anywhere is on a cap.
@@ -226,12 +226,12 @@ Every motion, in the window and in the list, is drawn off a clock of its own in 
 | The highlight sliding from row to row, a cubic ease | 150 (`SLIDE`) |
 | A row going from the list, those under it rising | 200 (`FOLD_ANIM`) |
 | A hover's ground, what a press lights | 180 (`HOVER`) |
-| A list over the window coming in, rising 6 points | 140 (`MENU_IN`) |
+| A list over the window coming in | 140 (`MENU_IN`) |
 | A list over the window going out | 110 (`MENU_OUT`) |
 | A switch turning; something small that is there or is not | 200 (`FOLD_ANIM`) |
 | A note beside a row's name coming and going; it stands 6 s (`NOTE_FOR`) | 400 (`NOTE_FADE`) |
 | A segmented control's plate | 220 |
-| A page's content and the section's name fading in, rising 8 points | 240 (`page_in`) |
+| A page's content and the section's name fading in | 240 (`page_in`) |
 | The window fading into a new language | 260 (`LANG_FADE`) |
 
 The list is shorter than a menu on purpose: it is under a held key, and a hand that has pressed Tab is already waiting.
@@ -246,7 +246,7 @@ The list is shorter than a menu on purpose: it is under a held key, and a hand t
 
 - **The list** fades in where it is, drifting a few points down into place, and on the way out fades over the window just picked. It is put away only after a fully clear frame has been drawn, so the next round never shows the last one's rows; a round number keeps a late put-away from hiding a newer showing.
 - **The highlight** is one plate under the rows that slides from the old row to the new. A slide cut short by the next key goes on from where the plate is drawn now, never from where it was going.
-- **A list over the window** (the language) comes in rising a few pixels into place as it fades in, and goes out fading where it was.
+- **A list over the window** (the language) fades in and out where it stands.
 - **A choice that moves** (Size): one plate slides from the old to the new, placed from where each segment was drawn last, never measured on the first draw, where the chosen segment paints its own plate so nothing flashes.
 - **A switch**: the knob slides as the track fills with the accent.
 - **Something small that is there or is not** (a dot on the rail, Allowed in place of Allow) is asked at every draw (`Motion::amount`), which plays a change and not the first sight.

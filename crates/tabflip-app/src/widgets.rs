@@ -29,7 +29,7 @@ pub const MENU_OUT: Duration = Duration::from_millis(110);
 pub const FOLD_ANIM: Duration = Duration::from_millis(200);
 /// A choice's plate sliding, a sidebar, a tab.
 pub const SLIDE: Duration = Duration::from_millis(220);
-/// A page's content fading and rising in.
+/// A page's content fading in.
 pub const PAGE_IN: Duration = Duration::from_millis(240);
 
 /// A ground under the pointer coming and going, and what a press lights.
@@ -792,10 +792,10 @@ pub fn tip(text: impl Into<SharedString>, window: &mut Window, cx: &mut App) -> 
     gpui_component::tooltip::Tooltip::element(move |_, _| key_text(&text)).build(window, cx)
 }
 
-/// A page's content, fading and rising into place when it arrives,
+/// A page's content, fading in where it stands when it arrives,
 /// keyed on the page so it plays once each time the page is shown.
 pub fn page_in(id: impl Into<SharedString>, el: Div) -> AnyElement {
-    el.with_animation(ElementId::Name(id.into()), Animation::new(PAGE_IN).with_easing(ease_out_quint()), |d, t| d.opacity(t).pt(px(8. * (1. - t)))).into_any_element()
+    el.with_animation(ElementId::Name(id.into()), Animation::new(PAGE_IN).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element()
 }
 
 /// The shadow under a floating card, at so much of its strength as the card
