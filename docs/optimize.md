@@ -32,6 +32,14 @@ About keeping Tabflip fast and light: the three aims of a pass, how one is done,
 
 Newest first.
 
+### v0.2.6, 2026-12-28: what fades stays
+
+From the entry below to the commit that adds this one: menus, sheets and pages that fade where they stand, a box's edge drawn once, and the shared engine and toolkit. Nothing was found to make faster: each change takes something away from a frame (an offset, a second edge) and adds no call to one.
+
+The engine's part of it (a box's round corners told to what is laid in it, a scroll bar that asks for them, a frame owed when no drawable was had) was timed in Sekai, the build before this work beside this one, turn about: a frame of six kinds of file within 0.03 ms of what it was, the launch the same, nothing taken at rest (`sekai/docs/optimize.md`). The look for what clashes is a debug build's alone.
+
+Left for later: nothing.
+
 ### v0.2.6, 2026-12-27
 
 Covered `b4e1ab1..f60bcda` and the commit that adds this entry: gpui 0.3.0 and the toolkit 1.1.0, ⌘Tab given back and its guard, the letters, the apps with no window, the apps to leave out, the menus, the studio's icons and motion. And what the last pass left: a round's look.
