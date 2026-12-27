@@ -43,7 +43,7 @@ impl Size {
     }
 }
 
-/// A color the list's accent is offered in by name, each in its light and dark appearance, as `0xRRGGBB`: the studio's seven accents in their one order round the ring, from Tabflip's own on. The light shade is the accent's; the dark one is as light as white still reads on at 4.5 to 1, and Peach in both and Moon in the dark are light colors, whose words are dark (`docs/design.md`, The list's own colors).
+/// A color the list's accent is offered in by name, each in its light and dark appearance, as `0xRRGGBB`: the studio's seven accents in their one order, that of the products' names, from Tabflip's own on. The light shade is the accent's; the dark one is as light as white still reads on at 4.5 to 1, and Peach and Gold are light colors in both, whose words are dark (`docs/design.md`, The list's own colors).
 pub struct Preset {
     pub name: &'static str,
     pub light: u32,
@@ -52,12 +52,12 @@ pub struct Preset {
 
 pub const PRESETS: [Preset; 7] = [
     Preset { name: "Orchid", light: 0x845293, dark: 0x9960aa },
-    Preset { name: "Rose", light: 0x9c4a66, dark: 0xb45777 },
     Preset { name: "Peach", light: 0xfe9b7d, dark: 0xffa790 },
-    Preset { name: "Moon", light: 0x393567, dark: 0xe2d191 },
-    Preset { name: "Leaf", light: 0x46764c, dark: 0x4c8154 },
-    Preset { name: "Teal", light: 0x277580, dark: 0x24818d },
     Preset { name: "Periwinkle", light: 0x5061b3, dark: 0x5d70c3 },
+    Preset { name: "Leaf", light: 0x46764c, dark: 0x4c8154 },
+    Preset { name: "Rose", light: 0x9c4a66, dark: 0xb45777 },
+    Preset { name: "Gold", light: 0xedbb52, dark: 0xebc46c },
+    Preset { name: "Teal", light: 0x277580, dark: 0x24818d },
 ];
 
 pub const DEFAULT_HIGHLIGHT: &str = "orchid";
@@ -72,7 +72,7 @@ pub fn preset(text: &str) -> Option<&'static Preset> {
         "pink" => "rose",
         "orange" => "peach",
         "green" => "leaf",
-        "graphite" => "moon",
+        "graphite" | "moon" => "gold",
         n => n,
     };
     PRESETS.iter().find(|p| p.name.eq_ignore_ascii_case(name))
@@ -172,13 +172,13 @@ mod tests {
     #[test]
     fn text_is_dark_only_on_pale_colors() {
         assert!(dark_text_on(0xffd60a)); // yellow
-        assert!(dark_text_on(highlight("moon", true)) && !dark_text_on(highlight("moon", false)));
+        assert_eq!(preset("moon").map(|p| p.name), Some("Gold"));
         assert!(dark_text_on(0xffffff));
         assert!(!dark_text_on(0x0a84ff));
         assert!(!dark_text_on(0x000000));
         assert!(!dark_text_on(0xaf52de));
         for p in &PRESETS {
-            assert_eq!((dark_text_on(p.light), dark_text_on(p.dark)), (p.name == "Peach", ["Peach", "Moon"].contains(&p.name)), "{}", p.name);
+            assert_eq!((dark_text_on(p.light), dark_text_on(p.dark)), { let pale = ["Peach", "Gold"].contains(&p.name); (pale, pale) }, "{}", p.name);
         }
     }
 }

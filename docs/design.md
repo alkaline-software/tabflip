@@ -60,17 +60,17 @@ The list is drawn over whatever is on screen, in the system's appearance, and is
 | Words | `#1D1D1F` | `#F5F5F7` |
 | The app's name, dim | the words at 50% | the words at 50% |
 
-The selected row's color is the list's accent, the person's choice (`look::highlight`, kept in the config as `highlight`): the studio's seven, in the one order they have in every product, from Tabflip's own on, or a hex color of the person's own. In the light appearance each is the accent's light shade; on the dark list it is as light as white still reads on at 4.5 to 1, and Moon, a navy in the light appearance, is its yellow; on that and on peach, light in both, the words are dark. A name from before the seven (Blue, Purple, Pink, Orange, Green, Graphite) is the nearest of them (`look::preset`).
+The selected row's color is the list's accent, the person's choice (`look::highlight`, kept in the config as `highlight`): the studio's seven, in the one order they have in every product, that of the products' names, from Tabflip's own on, or a hex color of the person's own. In the light appearance each is the accent's light shade; on the dark list it is as light as white still reads on at 4.5 to 1, and on Peach and Gold, light in both, the words are dark. A name from before the seven (Blue, Purple, Pink, Orange, Green, Graphite) is the nearest of them (`look::preset`).
 
 | Color | Hue | Light | Dark |
 |---|---|---|---|
 | Orchid, the default | 318 | `#845293` | `#9960AA` |
-| Rose | 0 | `#9C4A66` | `#B45777` |
 | Peach | 38 | `#FE9B7D` | `#FFA790` |
-| Moon | 285, 95 | `#393567` | `#E2D191` |
-| Leaf | 148 | `#46764C` | `#4C8154` |
-| Teal | 208 | `#277580` | `#24818D` |
 | Periwinkle | 272 | `#5061B3` | `#5D70C3` |
+| Leaf | 148 | `#46764C` | `#4C8154` |
+| Rose | 0 | `#9C4A66` | `#B45777` |
+| Gold | 82 | `#EDBB52` | `#EBC46C` |
+| Teal | 208 | `#277580` | `#24818D` |
 
 Text on the selected row is white, or the dark ink on a pale color of the person's own.
 
