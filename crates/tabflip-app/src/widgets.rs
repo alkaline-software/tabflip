@@ -438,6 +438,7 @@ pub fn hover_layer(key: impl Into<SharedString>) -> AnyElement {
             window.insert_hitbox(bounds, HitboxBehavior::Normal)
         },
         move |_, hitbox, window, cx| {
+            window.note_light(&hitbox, lit(&key));
             let view = window.current_view();
             let turn = move |on: bool| {
                 LIGHTS.with(|l| {
