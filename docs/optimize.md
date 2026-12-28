@@ -32,6 +32,12 @@ About keeping Tabflip fast and light: the three aims of a pass, how one is done,
 
 Newest first.
 
+### v0.2.6, 2026-12-28: round clips and the settings
+
+From the entry below to the commit that adds this one. The list was not timed again: a row of it is drawn as before. With the settings open and untouched: 0.01 s of the processor in ten seconds. A box cuts what it holds to its curves in the engine now (`vendor/gpui`, `scene_mask.rs`), which asks of everything drawn whether it reaches a round corner. Timed in Sekai, three builds turn about (`sekai/docs/optimize.md`): no frame is longer for it.
+
+Left for later: nothing.
+
 ### v0.2.6, 2026-12-28: what fades stays
 
 From the entry below to the commit that adds this one: menus, sheets and pages that fade where they stand, a box's edge drawn once, and the shared engine and toolkit. Nothing was found to make faster: each change takes something away from a frame (an offset, a second edge) and adds no call to one.
