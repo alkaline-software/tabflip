@@ -69,7 +69,7 @@ The selected row's color is the list's accent, the person's choice (`look::highl
 | Periwinkle | 272 | `#5061B3` | `#5D70C3` |
 | Leaf | 148 | `#46764C` | `#4C8154` |
 | Rose | 0 | `#9C4A66` | `#B45777` |
-| Gold | 82 | `#EDBB52` | `#EBC46C` |
+| Gold | 80 | `#E3C490` | `#E4C898` |
 | Teal | 208 | `#277580` | `#24818D` |
 
 Text on the selected row is white, or the dark ink on a pale color of the person's own.

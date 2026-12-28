@@ -56,7 +56,7 @@ pub const PRESETS: [Preset; 7] = [
     Preset { name: "Periwinkle", light: 0x5061b3, dark: 0x5d70c3 },
     Preset { name: "Leaf", light: 0x46764c, dark: 0x4c8154 },
     Preset { name: "Rose", light: 0x9c4a66, dark: 0xb45777 },
-    Preset { name: "Gold", light: 0xedbb52, dark: 0xebc46c },
+    Preset { name: "Gold", light: 0xe3c490, dark: 0xe4c898 },
     Preset { name: "Teal", light: 0x277580, dark: 0x24818d },
 ];
 
