@@ -8,15 +8,6 @@
     "de": "Allgemein",
     "es": "General"
   },
-  "Customize": {
-    "zh-Hans": "自定义",
-    "zh-Hant": "自訂",
-    "ja": "カスタマイズ",
-    "ko": "사용자화",
-    "fr": "Personnaliser",
-    "de": "Anpassen",
-    "es": "Personalizar"
-  },
   "Updates": {
     "zh-Hans": "更新",
     "zh-Hant": "更新",
@@ -73,11 +64,11 @@
   },
   "Reset": {
     "zh-Hans": "重置",
-    "zh-Hant": "重置",
+    "zh-Hant": "重設",
     "ja": "リセット",
     "ko": "재설정",
-    "fr": "Rétablir",
-    "de": "Standard",
+    "fr": "Réinitialiser",
+    "de": "Zurücksetzen",
     "es": "Restablecer"
   },
   "App": {
@@ -98,22 +89,13 @@
     "de": "System",
     "es": "Sistema"
   },
-  "Launch at login": {
-    "zh-Hans": "登录时打开",
-    "zh-Hant": "登入時打開",
-    "ja": "ログイン時に開く",
-    "ko": "로그인 시 열기",
-    "fr": "Ouvrir à l’ouverture de session",
-    "de": "Beim Anmelden öffnen",
-    "es": "Abrir al iniciar sesión"
-  },
   "Show in menu bar": {
     "zh-Hans": "在菜单栏中显示",
     "zh-Hant": "在選單列中顯示",
     "ja": "メニューバーに表示",
     "ko": "메뉴 막대에 표시",
     "fr": "Afficher dans la barre des menus",
-    "de": "In der Menüleiste zeigen",
+    "de": "In der Menüleiste anzeigen",
     "es": "Mostrar en la barra de menús"
   },
   "Swap clicks": {
@@ -161,21 +143,12 @@
     "de": "Erlauben",
     "es": "Permitir"
   },
-  "Open Settings": {
-    "zh-Hans": "打开设置",
-    "zh-Hant": "打開設定",
-    "ja": "設定を開く",
-    "ko": "설정 열기",
-    "fr": "Ouvrir les réglages",
-    "de": "Einstellungen öffnen",
-    "es": "Abrir ajustes"
-  },
   "Check for updates": {
     "zh-Hans": "检查更新",
     "zh-Hant": "檢查更新",
     "ja": "アップデートを確認",
     "ko": "업데이트 확인",
-    "fr": "Rechercher",
+    "fr": "Rechercher les mises à jour",
     "de": "Nach Updates suchen",
     "es": "Buscar actualizaciones"
   },
@@ -185,7 +158,7 @@
     "ja": "確認中…",
     "ko": "확인 중…",
     "fr": "Recherche…",
-    "de": "Suche …",
+    "de": "Wird gesucht…",
     "es": "Buscando…"
   },
   "Licenses": {
@@ -269,15 +242,6 @@
     "de": "Tasten drücken, oder Esc, um den alten zu behalten.",
     "es": "Pulsa las teclas, o Esc para conservar el anterior."
   },
-  "Allow Accessibility below first.": {
-    "zh-Hans": "请先在下方允许辅助功能。",
-    "zh-Hant": "請先在下方允許輔助使用。",
-    "ja": "先に下のアクセシビリティを許可してください。",
-    "ko": "먼저 아래에서 손쉬운 사용을 허용하세요.",
-    "fr": "Autorisez d’abord l’accessibilité ci‑dessous.",
-    "de": "Zuerst unten die Bedienungshilfen erlauben.",
-    "es": "Permite primero la accesibilidad más abajo."
-  },
   "macOS kept its own ⌘Tab; try ⌥Tab.": {
     "zh-Hans": "macOS 保留了自己的 ⌘Tab，试试 ⌥Tab。",
     "zh-Hant": "macOS 保留了自己的 ⌘Tab，試試 ⌥Tab。",
@@ -350,15 +314,6 @@
     "de": "Ausgeblendet: Tabflip erneut öffnen, um hierher zurückzukommen.",
     "es": "Si está oculto, abre Tabflip de nuevo para volver aquí."
   },
-  "The menu on a left click, Settings on a right one.": {
-    "zh-Hans": "左键显示菜单，右键打开设置。",
-    "zh-Hant": "左鍵顯示選單，右鍵打開設定。",
-    "ja": "左クリックでメニュー、右クリックで設定。",
-    "ko": "왼쪽 클릭은 메뉴, 오른쪽 클릭은 설정.",
-    "fr": "Le menu au clic gauche, les réglages au clic droit.",
-    "de": "Das Menü mit Linksklick, Einstellungen mit Rechtsklick.",
-    "es": "El menú con clic izquierdo, los ajustes con clic derecho."
-  },
   "To see every window and switch to it.": {
     "zh-Hans": "用于查看每个窗口并切换过去。",
     "zh-Hant": "用於查看每個視窗並切換過去。",
@@ -376,15 +331,6 @@
     "fr": "Activez Tabflip dans la liste ; il démarre tout seul.",
     "de": "Tabflip in der Liste einschalten; es startet von selbst.",
     "es": "Activa Tabflip en la lista; se pone en marcha solo."
-  },
-  "The list": {
-    "zh-Hans": "列表",
-    "zh-Hant": "列表",
-    "ja": "リスト",
-    "ko": "목록",
-    "fr": "La liste",
-    "de": "Die Liste",
-    "es": "La lista"
   },
   "Size": {
     "zh-Hans": "大小",
@@ -429,7 +375,7 @@
     "ko": "강조 색상",
     "fr": "Couleur d’accentuation",
     "de": "Akzentfarbe",
-    "es": "Color de acento"
+    "es": "Color de acentuación"
   },
   "Periwinkle": {
     "zh-Hans": "长春花蓝",
@@ -508,7 +454,7 @@
     "zh-Hant": "任意顏色，十六進位。",
     "ja": "どんな色でも、16 進数で。",
     "ko": "어떤 색이든, 16진수로.",
-    "fr": "N’importe quelle couleur, en hexadécimal.",
+    "fr": "Toute couleur, en hexadécimal.",
     "de": "Jede Farbe, als Hex.",
     "es": "Cualquier color, en hexadecimal."
   },
@@ -537,15 +483,15 @@
     "ko": "최신 버전입니다.",
     "fr": "À jour.",
     "de": "Auf dem neuesten Stand.",
-    "es": "Actualizado."
+    "es": "Está al día."
   },
   "Could not reach GitHub.": {
     "zh-Hans": "无法连接 GitHub。",
-    "zh-Hant": "無法連接 GitHub。",
+    "zh-Hant": "無法連線 GitHub。",
     "ja": "GitHub に接続できませんでした。",
     "ko": "GitHub에 연결할 수 없습니다.",
     "fr": "Impossible de joindre GitHub.",
-    "de": "GitHub nicht erreichbar.",
+    "de": "GitHub ist nicht erreichbar.",
     "es": "No se pudo conectar con GitHub."
   },
   "Release notes": {
@@ -782,24 +728,6 @@
     "de": "Auf {v} aktualisieren …",
     "es": "Actualizar a {v}…"
   },
-  "Apps": {
-    "zh-Hans": "应用",
-    "zh-Hant": "App",
-    "ja": "アプリ",
-    "ko": "앱",
-    "fr": "Apps",
-    "de": "Apps",
-    "es": "Apps"
-  },
-  "Leave out": {
-    "zh-Hans": "不列出",
-    "zh-Hant": "不列出",
-    "ja": "リストに出さない",
-    "ko": "목록에서 제외",
-    "fr": "Exclure de la liste",
-    "de": "Nicht auflisten",
-    "es": "Excluir de la lista"
-  },
   "None": {
     "zh-Hans": "无",
     "zh-Hant": "無",
@@ -817,5 +745,68 @@
     "fr": "Aucune app de cet ordinateur n’ouvre {what}",
     "de": "Keine App auf diesem Computer öffnet {what}",
     "es": "Ninguna app de este ordenador abre {what}"
+  },
+  "Give the permission in General first.": {
+    "zh-Hans": "请先在“通用”中授予权限。",
+    "zh-Hant": "請先在「一般」中授予權限。",
+    "ja": "先に「一般」でアクセス権を許可してください。",
+    "ko": "먼저 ‘일반’에서 권한을 허용하세요.",
+    "fr": "Accordez d’abord l’autorisation dans Général.",
+    "de": "Zuerst unter „Allgemein“ die Berechtigung erteilen.",
+    "es": "Concede primero el permiso en General."
+  },
+  "Device Control and Data Access": {
+    "zh-Hans": "设备控制和数据访问",
+    "zh-Hant": "裝置控制和資料取用",
+    "ja": "デバイスの制御とデータへのアクセス",
+    "ko": "기기 제어 및 데이터 접근",
+    "fr": "Contrôle de l’appareil et accès aux données",
+    "de": "Gerätesteuerung und Datenzugriff",
+    "es": "Control de dispositivos y acceso a datos"
+  },
+  "Appearance": {
+    "zh-Hans": "外观",
+    "zh-Hant": "外觀",
+    "ja": "外観",
+    "ko": "화면 모드",
+    "fr": "Apparence",
+    "de": "Erscheinungsbild",
+    "es": "Apariencia"
+  },
+  "Open at login": {
+    "zh-Hans": "登录时打开",
+    "zh-Hant": "登入時打開",
+    "ja": "ログイン時に開く",
+    "ko": "로그인 시 열기",
+    "fr": "Ouvrir à l’ouverture de session",
+    "de": "Bei der Anmeldung öffnen",
+    "es": "Abrir al iniciar sesión"
+  },
+  "Left click shows the menu, right click opens settings.": {
+    "zh-Hans": "左键显示菜单，右键打开设置。",
+    "zh-Hant": "左鍵顯示選單，右鍵打開設定。",
+    "ja": "左クリックでメニュー、右クリックで設定を開きます。",
+    "ko": "왼쪽 클릭은 메뉴, 오른쪽 클릭은 설정을 엽니다.",
+    "fr": "Clic gauche pour le menu, clic droit pour les réglages.",
+    "de": "Linksklick zeigt das Menü, Rechtsklick die Einstellungen.",
+    "es": "Clic izquierdo abre el menú; el derecho, los ajustes."
+  },
+  "Ignored apps": {
+    "zh-Hans": "忽略的应用",
+    "zh-Hant": "忽略的 App",
+    "ja": "無視するアプリ",
+    "ko": "무시할 앱",
+    "fr": "Apps ignorées",
+    "de": "Ignorierte Apps",
+    "es": "Apps ignoradas"
+  },
+  "Open System Settings": {
+    "zh-Hans": "打开系统设置",
+    "zh-Hant": "打開系統設定",
+    "ja": "システム設定を開く",
+    "ko": "시스템 설정 열기",
+    "fr": "Ouvrir Réglages Système",
+    "de": "Systemeinstellungen öffnen",
+    "es": "Abrir Ajustes del Sistema"
   }
 }

@@ -51,7 +51,7 @@ Tabflip is a Mac's alone. What it does (read every app's windows, raise one, tak
 - While Settings are open it is a regular app (`sys::in_dock(true)` in `settings::show`), in the Dock and the app switcher with its own menu (`app_menus`), so the window can be found again once another app covers it. `settings::watch_close` puts it back on `on_window_closed`, never `on_window_should_close`: ⌘W closes the window from code (`remove_window`), which never asks.
 - The item and its menu are `status_item.rs`: the item has no menu set on it, or the system would show it for either click; the button sends both clicks to a target, which opens Settings or sets the menu, clicks the button and takes the menu off again once it closes (`docs/design.md`, The menu bar).
 - Opening Tabflip again from Finder or Spotlight shows Settings (`on_reopen`).
-- **Launch at login** is `SMAppService`'s, read when Settings open or come back to the front, never written to the settings.
+- **Open at login** is `SMAppService`'s, read when Settings open or come back to the front, never written to the settings.
 
 ## Accessibility
 

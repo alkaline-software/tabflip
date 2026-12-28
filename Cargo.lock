@@ -5040,6 +5040,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "settings-panel"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui-component",
+]
+
+[[package]]
 name = "sha1_smol"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5424,6 +5432,7 @@ dependencies = [
  "resvg",
  "rust-embed",
  "serde_json",
+ "settings-panel",
  "tabflip-core",
 ]
 

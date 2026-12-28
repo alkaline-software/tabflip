@@ -77,6 +77,13 @@ fn menu_named(name: &str, mtm: MainThreadMarker) -> Option<objc2::rc::Retained<o
 /// The settings page in System Settings where Accessibility is granted.
 pub const ACCESSIBILITY_SETTINGS_URL: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
+/// Whether the system's settings call Accessibility's list Device Control
+/// and Data Access, as they do from macOS 27, so the row says the name a
+/// person will look for there.
+pub fn device_control() -> bool {
+    objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 27
+}
+
 fn ns_window(window: &gpui::Window) -> Option<objc2::rc::Retained<NSWindow>> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let handle = HasWindowHandle::window_handle(window).ok()?;

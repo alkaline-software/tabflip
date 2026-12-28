@@ -25,9 +25,9 @@ use crate::widgets::{self, mix, next_frame, run, Glide, Motion, FOLD_ANIM};
 
 // The measures at Small; Medium and Large scale every one of them
 // (`look::Size::scale`). The margin, room for the shadow, does not scale.
-const ROW_H: f32 = 30.;
-const WIDTH: f32 = 300.;
-const PAD: f32 = 6.;
+pub const ROW_H: f32 = 30.;
+pub const WIDTH: f32 = 300.;
+pub const PAD: f32 = 6.;
 /// Room around the stack for its shadow.
 const MARGIN: f32 = 24.;
 const ENTER: Duration = Duration::from_millis(110);
@@ -38,7 +38,7 @@ const SLIDE: Duration = Duration::from_millis(150);
 /// height that left it out made the rows 2 points taller than their
 /// scroller, and each move to the first or last row scrolled the whole
 /// list by that much.
-const EDGE: f32 = 1.;
+pub const EDGE: f32 = 1.;
 const HOVER_AFTER: Duration = Duration::from_millis(250);
 /// How strong a row stands that was asked to go and has not gone.
 const ASKED: f32 = 0.45;
@@ -276,18 +276,18 @@ impl Panel {
 }
 
 #[derive(Clone, Copy)]
-struct Colors {
-    ground: Hsla,
-    edge: Hsla,
-    text: Hsla,
-    dim: Hsla,
-    pick: Hsla,
-    pick_text: Hsla,
+pub struct Colors {
+    pub ground: Hsla,
+    pub edge: Hsla,
+    pub text: Hsla,
+    pub dim: Hsla,
+    pub pick: Hsla,
+    pub pick_text: Hsla,
 }
 
 /// The panel's colors in the system's appearance, with the highlight
 /// Settings chose (`look::highlight`), and text on it that can be read.
-fn colors(window: &Window, highlight: &str) -> Colors {
+pub fn colors(window: &Window, highlight: &str) -> Colors {
     use tabflip_core::look;
     let dark = probe().appearance.unwrap_or_else(|| matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark));
     let pick = look::highlight(highlight, dark);

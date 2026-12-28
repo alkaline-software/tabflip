@@ -19,7 +19,7 @@ crates/tabflip-app/src/
   main.rs         start-up, the menus, the probes (TABFLIP_SHOT…), restoring ⌘Tab on exit
   controller.rs   keys in, core effects out, carried out on the Mac; the settings' changes
   panel.rs        the list's window and its drawing
-  settings.rs     the Settings window: rail, groups of rows on cards, About, the fields that drop a list; the probe's steps
+  settings.rs     the Settings window, on the crate settings-panel: rail, General, Switcher, About, the fields that drop a list; the probe's steps
   menu.rs         the list a field drops, with the keyboard along it
   widgets.rs      the studio's shared drawing: lights and clocks, the pill, the switch, the segmented control, key caps, a page coming in, the name's face
   scroll.rs       the studio's router of the wheel, a gesture staying in the scroller it began in
@@ -29,6 +29,7 @@ crates/tabflip-app/src/
   assets.rs       where a picture is found: assets/, the studio's icons, the toolkit's
   sys/            every macOS call: switcher (the system's ⌘Tab taken and given back, and its guard), tap, keyboard (where the letters are), ax, windows, focus, act (the letters), private (SkyLight), status_item, and placement, languages, login and the Dock in mod.rs
 crates/icons/     the studio's icons, the same crate in every product (`crates/icons` of the standards' template)
+crates/settings-panel/  what the settings are built from, the same crate in every product: the sizes, a group, a row, a list's field, the plan of the sections
 scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, licenses.R and licenses/ (the notices of all that is linked in), languages.R, press-diff.R, corners.R and film.R (a probe's pictures checked)
 vendor/           gpui, gpui-component and block, each with an UPSTREAM.md
 ```

@@ -18,6 +18,8 @@ futures = "0.3"
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
 # The studio's icons, without what files and folders wear: Tabflip shows none.
 icons = { path = "../icons", default-features = false }
+# What the settings are built from, the same in every product.
+settings-panel = { path = "../settings-panel" }
 # gpui's official release, with what we changed in vendor/gpui patched in by the root's [patch.crates-io] (vendor/gpui/UPSTREAM.md).
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
@@ -33,7 +35,7 @@ gpui-base = { git = "https://github.com/longbridge/gpui-component", rev = "fd3bc
 objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSScreen", "NSEvent", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSRunningApplication", "NSWindowScripting", "NSWorkspace", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSMenu", "NSMenuItem", "NSColor", "NSAppearance", "NSFontManager"] }
-objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSDictionary", "NSData", "NSURL", "NSNotification", "NSGeometry", "NSValue", "NSError", "NSUserDefaults", "NSBundle", "NSLocale"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSDictionary", "NSData", "NSURL", "NSNotification", "NSGeometry", "NSValue", "NSError", "NSUserDefaults", "NSBundle", "NSLocale", "NSProcessInfo"] }
 # The menu's icons, drawn from the same SVGs the window draws, by the
 # resvg gpui already builds.
 resvg = { version = "0.49", default-features = false }

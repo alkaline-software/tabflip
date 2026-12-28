@@ -14,7 +14,7 @@ How to look at a state of the list or of Settings from a script, without the per
 ```
 cargo build -p tabflip-app
 TABFLIP_HOME=<scratch>/home TABFLIP_SHOT=<panel.png> target/debug/tabflip
-TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=customize TABFLIP_GO="dark" TABFLIP_SHOT_SETTINGS=<settings.png> target/debug/tabflip
+TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=switcher TABFLIP_GO="dark" TABFLIP_SHOT_SETTINGS=<settings.png> target/debug/tabflip
 ```
 
 | Variable | What it does |
@@ -22,7 +22,7 @@ TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=customize TABFLIP_GO="dark" TABFLIP
 | `TABFLIP_HOME` | the copy's own settings |
 | `TABFLIP_SHOT` | the list with sample rows, written to the file once it has come in, then quit |
 | `TABFLIP_SHOT_SETTINGS` | Settings, written to the file after the steps, then quit |
-| `TABFLIP_SETTINGS` | the section Settings open on: `general`, `customize`, `about` |
+| `TABFLIP_SETTINGS` | the section Settings open on: `general`, `switcher`, `about` |
 | `TABFLIP_GO` | steps before the picture, `;` between, a moment apart (`settings::go`) |
 | `TABFLIP_APPEARANCE` | `light` or `dark` for the list, in place of the system's |
 | `TABFLIP_LANG` | a language's code (`fr`, `de`, `zh-Hans`), in place of the system's |

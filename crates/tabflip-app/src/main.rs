@@ -253,7 +253,7 @@ fn main() {
             // `TABFLIP_SETTINGS=<section>` picks the section shot, and
             // `TABFLIP_GO="step;step"` plays steps first (`settings::go`),
             // a moment apart.
-            let section = std::env::var("TABFLIP_SETTINGS").ok().and_then(|s| settings::SECTIONS.iter().find(|(k, _, _)| *k == s).map(|(k, _, _)| *k));
+            let section = std::env::var("TABFLIP_SETTINGS").ok().and_then(|s| settings::section_named(&s));
             let steps = std::env::var("TABFLIP_GO").unwrap_or_default();
             controller.update(cx, |c, _| c.listening = sys::ax::trusted());
             settings::show(section, cx);

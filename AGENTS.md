@@ -81,6 +81,6 @@ The core's tests need no Mac and no window. The app's test holds the languages' 
 
 ## Dependencies
 
-`crates/icons` is the studio's, the same byte for byte in every product, and so are `vendor/` and what `widgets.rs` and `scroll.rs` take from the standards' template: a change goes back there (`Rscript scripts/shared.R ../tabflip`, run in `standards`, says where a copy differs).
+`crates/icons` is the studio's, the same byte for byte in every product, and so are `crates/settings-panel`, `vendor/` and what `widgets.rs` and `scroll.rs` take from the standards' template: a change goes back there (`Rscript scripts/shared.R ../tabflip`, run in `standards`, says where a copy differs).
 
 gpui is 0.3.0 from crates.io, with what the studio changed in `vendor/gpui/` patched in by the root `Cargo.toml` (its `UPSTREAM.md`). Another version, or a git source, makes a second gpui that gpui-component will not build against. gpui-component is pinned by `rev` in the app's manifest and built from `vendor/gpui-component/`, the studio's copy of that revision, through `[patch]` in the root `Cargo.toml`, so the manifest still names where the code came from. Each change made to it is marked `(Studio addition.)` in the source and numbered in its `UPSTREAM.md`, or it is lost at the next move to a newer upstream. The vendored crates are workspaces of their own: cargo run inside `vendor/` resolves another lock and writes a second `target/`.

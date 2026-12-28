@@ -18,7 +18,7 @@ use tabflip_core::update;
 
 use crate::i18n::tf;
 use crate::panel::Panel;
-use crate::settings::Said;
+use settings_panel::Said;
 use crate::sys::windows::{App as Running, Is, Window as Win};
 use crate::sys::{self, tap::Told};
 
@@ -89,7 +89,7 @@ pub struct Controller {
     pub notice: Option<Notice>,
 }
 
-/// What went wrong, and where it is in its time (`settings::passing`).
+/// What went wrong, and where it is in its time (`settings_panel::passing`).
 pub struct Notice {
     pub words: SharedString,
     pub said: std::cell::Cell<Said>,
@@ -113,7 +113,7 @@ pub struct UpdateView {
     pub progress: Option<(u64, Option<u64>)>,
     pub install_error: String,
     /// Where the note beside Updates is in its time
-    /// (`settings::at_draw`); `New` again at each new thing to say.
+    /// (`settings_panel::passing`); `New` again at each new thing to say.
     pub said: std::cell::Cell<Said>,
 }
 
