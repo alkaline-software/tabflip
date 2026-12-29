@@ -5,7 +5,7 @@ members = ["crates/tabflip-core", "crates/tabflip-app", "crates/icons", "crates/
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.2.5"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 

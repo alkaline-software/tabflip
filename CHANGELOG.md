@@ -1,18 +1,22 @@
 # Changelog
 
-## v0.2.6
+## v0.3.0
 
-1. **Quit, hide, close and minimize from the list.** While the list is up, Q, H, W and M do to the chosen window or its app what they do with ⌘ everywhere else. The list stays, and letting go afterward leaves things as you put them.
-2. **Apps with no window** are in the list too, after the windows, as in the Mac's own ⌘Tab.
-3. **Apps to leave out.** Settings, Switcher has a list of apps that never show.
-4. **Your ⌘Tab is safe.** After a crash, a forced quit or Accessibility switched off, the Mac's own ⌘Tab comes back by itself.
-5. **A quick press goes to the window you used just before**, whatever came up in between: a new window, or all of an app's windows at a press in the Dock. The whole list is in the order you last used the windows.
-6. **Updates in the menu.** The menu bar's menu checks for updates and names a newer version while one waits.
-7. **New icons**, the studio's own, and hovers that fade. Menus, pages and scroll bars fade where they stand.
-8. **Settings are in the list** while they are open, and an update never puts your choices back.
-9. **The list comes up sooner** after the press.
-10. **The list waits for you.** A nudge of the mouse no longer changes the choice, and Tab held down stops at the last row; the next press goes round.
-11. **Settings laid out anew,** as in Alkaline's other apps and at their size: the shortcut, the list's size and the apps to leave out are on Switcher, with the list as it will come up. A list stays by its button as the window changes size. They open on General every time.
+1. **A quick press goes to the window you used just before**, whatever came up in between: a new window, or all of an app's windows at a press in the Dock. The whole list is in the order you last used the windows.
+2. **Your ⌘Tab is safe.** After a crash, a forced quit or Accessibility switched off, the Mac's own ⌘Tab comes back by itself.
+3. **Quit, hide, close and minimize from the list.** While the list is up, Q, H, W and M do to the chosen window or its app what they do with ⌘ everywhere else. The list stays, and letting go afterward leaves things as you put them.
+4. **The list waits for you.** A nudge of the mouse no longer changes the choice, and Tab held down stops at the last row; the next press goes round.
+5. **Apps with no window** are in the list too, after the windows, as in the Mac's own ⌘Tab.
+6. **Apps to leave out.** Settings, Switcher has a list of apps that never show.
+7. **The list comes up sooner** after the press.
+8. **Settings laid out anew,** as in Alkaline's other apps and at their size: the shortcut, the list's size and the apps to leave out are on Switcher, with the list as it will come up.
+9. **Updates in the menu.** The menu bar's menu checks for updates and names a newer version while one waits.
+10. **A new look.** Icons of the studio's own in a color of Tabflip's own, and hovers, menus and pages that fade where they stand.
+
+**Fixes**
+
+- Settings are in the list while they are open, and open on General every time.
+- An update never puts your choices back.
 
 ## v0.2.5
 
