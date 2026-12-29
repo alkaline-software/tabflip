@@ -137,7 +137,11 @@ fn main() {
         unsafe { std::env::set_var("GPUI_OWN_PASTEBOARD", "1") };
     }
 
-    let app = gpui_platform::application().with_assets(assets::Assets);
+    let mut app = gpui_platform::application().with_assets(assets::Assets);
+    if sys::behind() {
+        // Not in the Dock for a moment either, as gpui starts.
+        app = app.with_windowing(WindowingRequest::Headless);
+    }
     // Opened again from Finder or Spotlight while running: Settings, which
     // is the way back to them with the menu bar item hidden.
     app.on_reopen(|cx| {
@@ -151,10 +155,11 @@ fn main() {
         sys::hover_only_in_sight();
         i18n::set(&i18n::chosen());
         sys::stay_in_menu_bar();
+        sys::stay_behind();
         // One Tabflip at a time, the one opened last: two would each take
         // the shortcut. A probe copy, with a home of its own, leaves the
         // others be.
-        let ended_others = std::env::var_os("TABFLIP_HOME").is_none() && sys::end_other_tabflips();
+        let ended_others = !sys::switcher::lets_be() && sys::end_other_tabflips();
         theme::install(cx);
         widgets::find_faces(cx);
         let controller = cx.new(|_| controller::Controller::new());
@@ -178,8 +183,11 @@ fn main() {
 
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &Hide, cx| cx.hide());
-        cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
-        cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+        // The other apps are not for a copy out of the person's way to touch.
+        if !sys::behind() {
+            cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+            cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+        }
         cx.on_action(|_: &OpenSettings, cx| settings::show(None, cx));
         cx.on_action(|_: &CloseWindow, cx| settings::close(cx));
         cx.on_action(|_: &Minimize, cx| with_window(cx, |w| w.minimize_window()));

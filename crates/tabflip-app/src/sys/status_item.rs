@@ -136,6 +136,9 @@ fn line_image(svg: &[u8]) -> Option<Retained<NSImage>> {
 /// The item in the menu bar with its menu of `lines`, shown or not, with
 /// its clicks swapped or not, and what is chosen from it.
 pub fn install(lines: &[MenuLine], menu_on_left: bool, shown: bool) -> Option<UnboundedReceiver<MenuPick>> {
+    if super::behind() {
+        return None;
+    }
     let mtm = MainThreadMarker::new()?;
     let (tx, rx) = unbounded();
     let _ = PICKS.set(tx);

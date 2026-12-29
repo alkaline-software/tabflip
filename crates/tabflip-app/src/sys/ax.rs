@@ -66,8 +66,11 @@ pub fn refused() -> bool {
 }
 
 /// The system's own question, which puts the app in Accessibility's list
-/// and offers to open it there.
+/// and offers to open it there. A probe copy asks the person nothing.
 pub fn ask_trust() -> bool {
+    if super::switcher::lets_be() {
+        return false;
+    }
     unsafe {
         let keys = [kAXTrustedCheckOptionPrompt];
         let values = [kCFBooleanTrue];

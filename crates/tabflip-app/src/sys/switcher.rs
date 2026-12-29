@@ -42,7 +42,7 @@ const HUNG: u8 = b'!';
 
 /// Said once, first thing in `main`, by the Tabflip that is to have it.
 pub fn is_the_persons() {
-    LETS_BE.store(std::env::var_os("TABFLIP_HOME").is_some(), Ordering::Relaxed);
+    LETS_BE.store(super::behind() || std::env::var_os("TABFLIP_HOME").is_some(), Ordering::Relaxed);
 }
 
 pub fn lets_be() -> bool {

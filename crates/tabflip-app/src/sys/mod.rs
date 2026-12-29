@@ -47,6 +47,9 @@ pub fn bundle_id() -> Option<String> {
 /// person had to do by hand before Allow did this. Nothing to forget is
 /// not an error.
 pub fn forget_trust() {
+    if switcher::lets_be() {
+        return;
+    }
     let Some(id) = bundle_id() else { return };
     let out = std::process::Command::new("/usr/bin/tccutil").args(["reset", "Accessibility", &id]).output();
     log(format_args!("forget_trust {id}: {:?}", out.map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())));
@@ -84,6 +87,64 @@ pub fn device_control() -> bool {
     objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 27
 }
 
+/// Whether a script's copy stays out of the person's way (`TABFLIP_BEHIND`,
+/// with a probe's steps or its picture): its windows past the screen's edge,
+/// no icon in the Dock or the menu bar, and the keyboard left where it is. It
+/// lets the Mac be whatever else it is told (`switcher::lets_be`).
+pub fn behind() -> bool {
+    let set = |name| std::env::var_os(name).is_some();
+    set("TABFLIP_BEHIND") && ["TABFLIP_GO", "TABFLIP_LIST", "TABFLIP_SHOT", "TABFLIP_SHOT_SETTINGS", "TABFLIP_DEMO_LOOP"].into_iter().any(set)
+}
+
+/// Said once at launch, before any window: what a copy out of the person's
+/// way never does, whoever asks it to (`behind`). The system lets it come to
+/// the front in no way, and gpui's windows are not put on the screen, into
+/// the Dock or over the whole screen by gpui: one shows only once it is
+/// placed past the edge (`out_of_sight`).
+pub fn stay_behind() {
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::sel;
+    if !behind() {
+        return;
+    }
+    extern "C-unwind" fn nothing(_: &AnyObject, _: Sel, _: *mut AnyObject) {}
+    for class in [c"GPUIWindow", c"GPUIPanel"].into_iter().filter_map(AnyClass::get) {
+        for asked in [sel!(orderFront:), sel!(makeKeyAndOrderFront:), sel!(miniaturize:), sel!(zoom:), sel!(toggleFullScreen:)] {
+            // SAFETY: each takes the sender alone and answers nothing, as its
+            // type says ("v@:@"), and no window of the class is made yet.
+            unsafe { objc2::ffi::class_addMethod(std::ptr::from_ref(class).cast_mut(), asked, std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject), Imp>(nothing), c"v@:@".as_ptr()) };
+        }
+    }
+}
+
+/// A window of a copy out of the person's way on the screen, all of it but a
+/// strip a point wide past the edge of the screen farthest right: the system
+/// draws no window that is wholly out of sight.
+pub fn out_of_sight(native: &NSWindow) {
+    native.setIgnoresMouseEvents(true);
+    let Some(corner) = far_corner() else { return };
+    // Put on the screen, a window past its edge is brought back whole into
+    // it by the system: it is clear until it is put past the edge again, and
+    // never shows if it did not go.
+    native.setAlphaValue(0.);
+    native.setFrameTopLeftPoint(corner);
+    native.orderFrontRegardless();
+    native.setFrameTopLeftPoint(corner);
+    if native.frame().origin.x < corner.x {
+        eprintln!("tabflip: a window would not go out of sight, and is not shown");
+        return native.orderOut(None);
+    }
+    native.setAlphaValue(1.);
+}
+
+/// Where such a window has its top left: the foot of the farthest screen's
+/// right edge, a point in from both.
+pub fn far_corner() -> Option<objc2_foundation::NSPoint> {
+    let screens = objc2_app_kit::NSScreen::screens(MainThreadMarker::new()?);
+    let far = screens.iter().map(|s| s.frame()).max_by(|a, b| (a.origin.x + a.size.width).total_cmp(&(b.origin.x + b.size.width)))?;
+    Some(objc2_foundation::NSPoint::new(far.origin.x + far.size.width - 1., far.origin.y + 1.))
+}
+
 fn ns_window(window: &gpui::Window) -> Option<objc2::rc::Retained<NSWindow>> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let handle = HasWindowHandle::window_handle(window).ok()?;
@@ -93,10 +154,14 @@ fn ns_window(window: &gpui::Window) -> Option<objc2::rc::Retained<NSWindow>> {
 }
 
 /// The window kept over every other app's, for a probe: one behind them has
-/// no frames, and a picture of it is of the last it drew.
+/// no frames, and a picture of it is of the last it drew. Or out of the
+/// person's sight (`behind`).
 pub fn keep_on_top(window: &gpui::Window) {
     if let Some(native) = ns_window(window) {
         native.setLevel(objc2_app_kit::NSFloatingWindowLevel);
+        if behind() {
+            out_of_sight(&native);
+        }
     }
 }
 
@@ -221,6 +286,9 @@ fn place_panel(window: &gpui::Window, width: f64, height: f64) {
     native.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::Transient | NSWindowCollectionBehavior::IgnoresCycle);
     native.setHidesOnDeactivate(false);
     native.setHasShadow(false);
+    if behind() {
+        return out_of_sight(&native);
+    }
     native.orderFrontRegardless();
 }
 
@@ -234,7 +302,11 @@ pub fn resize_panel(window: &gpui::Window, height: f64) {
 }
 
 /// How far it is from the panel's top to the foot of what its screen shows.
+/// One out of the person's way stands on no screen, and has the whole of one.
 pub fn room_under(window: &gpui::Window) -> f64 {
+    if behind() {
+        return screen_height();
+    }
     let Some(native) = ns_window(window) else { return 0. };
     let (frame, screen) = (native.frame(), native.screen());
     screen.map_or(frame.size.height, |s| frame.origin.y + frame.size.height - s.visibleFrame().origin.y)
@@ -308,11 +380,16 @@ pub fn stay_in_menu_bar() {
 
 /// In the Dock and the app switcher while Settings are open, as any app
 /// with a window is, so the window is found again once another app covers
-/// it; back to the menu bar alone when it closes.
+/// it; back to the menu bar alone when it closes. A copy out of the person's
+/// way is of a kind the system never brings to the front.
 pub fn in_dock(on: bool) {
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
     let Some(mtm) = MainThreadMarker::new() else { return };
-    let policy = if on { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory };
+    let policy = match on {
+        _ if behind() => NSApplicationActivationPolicy::Prohibited,
+        true => NSApplicationActivationPolicy::Regular,
+        false => NSApplicationActivationPolicy::Accessory,
+    };
     NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
 }
 
@@ -324,6 +401,10 @@ pub fn launches_at_login() -> bool {
 }
 
 pub fn set_launch_at_login(on: bool) -> Result<(), String> {
+    if behind() {
+        eprintln!("tabflip: opens at login: {on}");
+        return Ok(());
+    }
     use objc2_service_management::SMAppService;
     let service = unsafe { SMAppService::mainAppService() };
     let done = unsafe { if on { service.registerAndReturnError() } else { service.unregisterAndReturnError() } };
@@ -452,15 +533,25 @@ pub fn has_font_family(name: &str) -> Option<bool> {
     Some(fonts.availableMembersOfFontFamily(&objc2_foundation::NSString::from_str(name)).is_some())
 }
 
-/// Open a URL in the app the system gives it to: whether one took it.
+/// Open a URL in the app the system gives it to: whether one took it. A probe
+/// copy opens nothing, and says what it would.
 pub fn open_url(url: &str) -> bool {
+    if switcher::lets_be() {
+        eprintln!("tabflip: opens {url}");
+        return true;
+    }
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
     NSURL::URLWithString(&NSString::from_str(url)).is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
 }
 
-/// Open a file in the app the system gives it to: whether one took it.
+/// Open a file in the app the system gives it to: whether one took it. As
+/// `open_url`.
 pub fn open_path(path: &std::path::Path) -> bool {
+    if switcher::lets_be() {
+        eprintln!("tabflip: opens {}", path.display());
+        return true;
+    }
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
     NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy())))

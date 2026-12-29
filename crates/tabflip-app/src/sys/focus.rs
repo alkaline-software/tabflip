@@ -7,7 +7,8 @@ use super::ax::Element;
 use super::windows::Window;
 
 pub fn focus(w: &Window) {
-    if !super::switcher::may_act() {
+    // Brought to the front, it would take the keyboard.
+    if !super::switcher::may_act() || super::behind() {
         return;
     }
     let app = NSRunningApplication::runningApplicationWithProcessIdentifier(w.pid);

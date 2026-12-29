@@ -360,7 +360,7 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
     match (opened, view) {
         (Ok(handle), Some(view)) => {
             let number = handle.update(cx, |_, window, _| {
-                if std::env::var_os("TABFLIP_SHOT_SETTINGS").is_some() {
+                if sys::behind() || std::env::var_os("TABFLIP_SHOT_SETTINGS").is_some() {
                     sys::keep_on_top(window);
                 }
                 sys::window_number(window)

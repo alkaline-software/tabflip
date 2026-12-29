@@ -5,7 +5,8 @@ How to look at a state of the list or of Settings from a script, without the per
 ## Rules
 
 - Probe with a copy of its own, never the copy the person is using: `TABFLIP_HOME` at a scratch folder. A copy with its own home ends no other Tabflip at launch (`docs/platform.md`, One Tabflip at a time).
-- **A probe copy leaves the Mac alone** (`docs/platform.md`, Rules): it never takes ⌘Tab or a key, and acts on no window but those of the apps `TABFLIP_ONLY` names, which are apps made for the trying. Never start a build of ours on the person's Mac without a `TABFLIP_HOME`: it would end their Tabflip and take the shortcut.
+- **A probe copy leaves the Mac alone** (`docs/platform.md`, Rules): it never takes ⌘Tab or a key, acts on no window but those of the apps `TABFLIP_ONLY` names, which are apps made for the trying, opens no link and asks for no permission. Never start a build of ours on the person's Mac without a `TABFLIP_HOME`: it would end their Tabflip and take the shortcut.
+- **While the person is at the Mac, `TABFLIP_BEHIND=1`** keeps a copy that plays steps or takes a picture out of their way: the list and Settings past the right edge of the screen farthest right but for a strip a point wide, since a window wholly out of sight is not drawn; no icon in the Dock or the menu bar; the keyboard and the front left where they are. A window goes there clear, and shows once it is past the edge: ordered in, one that is past its screen's edge is brought back whole into it by the system. The copy is of the kind the system never brings to the front (`NSApplicationActivationPolicyProhibited`), and gpui's own calls that put a window on the screen, into the Dock or over the whole screen do nothing in it (`sys::stay_behind`), so a window shows only by way of `sys::out_of_sight`: a new kind of window goes through it, or is never seen. It lets the Mac be whatever else is set, and a window picked in a round (`press:return`) is not brought to the front.
 - None of the probes needs a permission: a process may take a picture of its own windows without Screen Recording access, and the list's sample rows need no Accessibility.
 - Say what was checked and what was not. A synthetic click does not reach a click handler in a background window, so a picture of the state a click leads to does not show the click works. A key the person presses goes through the tap, which a probe copy without Accessibility does not have.
 
@@ -22,6 +23,7 @@ TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=switcher TABFLIP_GO="dark" TABFLIP_
 | `TABFLIP_HOME` | the copy's own settings |
 | `TABFLIP_SHOT` | the list with sample rows, written to the file once it has come in, then quit |
 | `TABFLIP_SHOT_SETTINGS` | Settings, written to the file after the steps, then quit |
+| `TABFLIP_BEHIND` | with any of the steps and pictures here (`TABFLIP_GO`, `TABFLIP_LIST`, `TABFLIP_SHOT`, `TABFLIP_SHOT_SETTINGS`, `TABFLIP_DEMO_LOOP`), the copy out of the person's way while they work (above) |
 | `TABFLIP_SETTINGS` | the section Settings open on: `general`, `switcher`, `about` |
 | `TABFLIP_GO` | steps before the picture, `;` between, a moment apart (`settings::go`) |
 | `TABFLIP_APPEARANCE` | `light` or `dark` for the list, in place of the system's |
@@ -42,7 +44,7 @@ A round of the real thing, letters and all, is tried on two small apps with wind
 TABFLIP_HOME=<scratch>/home TABFLIP_ONLY=test.probe.One TABFLIP_LIST="press:tab;print;press:w;print;press:esc" target/debug/tabflip
 ```
 
-A picked window comes to the front, so `press:return` is for when nobody is at the Mac.
+A picked window comes to the front, so without `TABFLIP_BEHIND` `press:return` is for when nobody is at the Mac.
 
 ## A press, a corner, a motion, every language
 
