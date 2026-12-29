@@ -23,7 +23,7 @@ Tabflip lives in the menu bar. Its Settings ask for **Accessibility**, which it 
 
 ## Building it
 
-Rust, with [GPUI](https://www.gpui.rs) and [gpui-component](https://github.com/longbridge/gpui-component), and [objc2](https://github.com/madsmtm/objc2) for the macOS calls.
+Rust, with [GPUI](https://www.gpui.rs) and [GPUI Kit](https://github.com/longbridge/gpui-kit), and [objc2](https://github.com/madsmtm/objc2) for the macOS calls.
 
 ```
 cargo test -p tabflip-core -p tabflip-app
@@ -31,5 +31,15 @@ scripts/dev-app.sh
 ```
 
 `AGENTS.md` explains the code and where each part's doc is; `docs/release.md` is how a release is cut.
+
+## Acknowledgments
+
+Tabflip is built on the work of others. Our thanks to the people behind:
+
+- **[GPUI](https://github.com/zed-industries/gpui)** by Zed Industries, which draws every window, and **[GPUI Kit](https://github.com/longbridge/gpui-kit)** by Longbridge, the controls in it. Tabflip carries copies of both with changes of its own.
+- **[objc2](https://github.com/madsmtm/objc2)** by Mads Marquart and Steven Sheldon, for the calls to macOS.
+- **[Kubai Icons](https://icons.kubai.design)**, the icons, with ours drawn in their hand.
+
+Where each is used, with its license, is in [the attribution](docs/attribution.md) and [the notices](crates/tabflip-app/assets/licenses.txt).
 
 MIT.
