@@ -15,6 +15,7 @@ About keeping Tabflip fast and light: the three aims of a pass, how one is done,
 - **A child process only when its answer is needed.** `pgrep` costs 26 ms; `config::home` runs it only at the launch that has a folder to move.
 - **A question to the system is timed as it is met,** once in a turn of the run loop. Asked again at once, AppKit answers from what it keeps for the turn: the running apps read 0.15 ms that way and cost 8 ms at each press.
 - **What the person's finger waits for runs at the person's priority.** A thread of one's own starts at the default one, behind every build on the Mac.
+- **What a sort goes by is looked up once a row** (`sort_by_cached_key`), or it is looked up at every comparison: the rank of a row reads up to three lists.
 - **At rest, nothing wakes.** With Settings closed Tabflip is at 0% with no idle wakeups. A passing note's timers are two one-shot timers set at its first draw, never a clock; the hourly look at whether an update is due is the one timer that repeats.
 
 ## A pass

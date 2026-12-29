@@ -65,8 +65,9 @@ pub fn order<T>(rows: &[T], place: impl Fn(&T) -> Place, used: Used) -> (Vec<usi
         }
     };
     let mut ix: Vec<usize> = (0..rows.len()).collect();
-    // Stable, so equal ranks keep the order they were listed in.
-    ix.sort_by_key(|&i| rank(i));
+    // Stable, so equal ranks keep the order they were listed in; and each
+    // ranked once, which looks it up in up to three lists.
+    ix.sort_by_cached_key(|&i| rank(i));
     (ix, here.is_some() || used.front.is_none())
 }
 
