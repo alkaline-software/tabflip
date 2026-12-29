@@ -11,7 +11,8 @@ crates/tabflip-core/src/
   keys.rs         what becomes of a key: kept or passed, and what the switcher is told; the letters
   shortcut.rs     held modifiers and a Mac key code; config text "cmd-tab"; display "⌘ Tab"
   label.rs        a window title to "Gmail"; twins in one app get a second part
-  order.rs        on-screen stacking order, then most recently used, then the apps with no window; the places kept while the list is up
+  order.rs        which row comes first: the windows by when they were last used, then the stack, then those put away and the apps with no window; the places kept while the list is up
+  pointer.rs      when the pointer over the list counts
   switcher.rs     the states a round goes through, and the effects asked of the app
   look.rs         the list's size and accent: presets, hex, text on it
   update.rs       the newest published release (GitHub's releases/latest redirect, via curl)

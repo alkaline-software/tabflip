@@ -12,6 +12,8 @@
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 
+use tabflip_core::order::Place;
+
 use super::ax::Element;
 
 /// What makes a row the same one in the next look.
@@ -40,6 +42,10 @@ pub struct Window {
 }
 
 impl Window {
+    pub fn place(&self) -> Place {
+        if self.alone { Place::Alone(self.pid) } else { Place::Window { id: self.id, app: self.pid } }
+    }
+
     /// An app with no window to show.
     pub fn alone(app: &App) -> Self {
         Self { is: Is::App(app.pid), pid: app.pid, id: None, title: String::new(), app_name: app.name.clone(), bundle_id: app.bundle_id.clone(), minimized: false, app_hidden: app.hidden, alone: true, element: None }
@@ -191,11 +197,10 @@ pub fn bundle_id(pid: i32) -> Option<String> {
     NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?.bundleIdentifier().map(|s| s.to_string())
 }
 
-/// The focused window's number in the app in front: what the switcher remembers as just used. An Accessibility question, so it is asked off the main thread: the app in front may be the one that hangs.
-pub fn focused() -> Option<u32> {
-    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-    let el = Element::app(app.processIdentifier())?;
-    el.element("AXFocusedWindow")?.window_id()
+/// The focused window's number in the app in front, and the app: what the switcher remembers as just used. An Accessibility question, so it is asked off the main thread: the app in front may be the one that hangs.
+pub fn focused() -> Option<(u32, i32)> {
+    let app = front()?;
+    Some((Element::app(app)?.element("AXFocusedWindow")?.window_id()?, app))
 }
 
 /// The app's icon, as a PNG drawn at `px` pixels square.

@@ -10,6 +10,7 @@ pub mod keys;
 pub mod label;
 pub mod look;
 pub mod order;
+pub mod pointer;
 pub mod shortcut;
 pub mod switcher;
 pub mod update;

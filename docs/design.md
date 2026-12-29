@@ -155,7 +155,7 @@ The list is Tabflip itself: a small stack of rows over everything, there while t
 - A row's label is `label::short_label`'s: a word or two for the window, the app's name after it (`docs/switcher.md`, What a row says).
 - The shortcut's key moves down and ⇧ with it moves up; ` with the shortcut's modifiers moves up too. The arrows move as well. Q, H, W and M do to the chosen row what they do with ⌘ in an app (`docs/switcher.md`, The letters).
 - The size the list was shown at is kept for the round, so a change in Settings takes effect from the next one.
-- The pointer picks only once it has moved after the list came in: the panel can open under a pointer at rest, and the system says the pointer moved as it does.
+- The pointer picks only once it has gone 8 points from where it was as the list came up, or as a key last moved the choice (`docs/switcher.md`, A round): the panel can open under a pointer at rest, and a nudge is no choice.
 
 ## The window
 
@@ -176,6 +176,7 @@ Settings, Tabflip's only window, built from the studio's crate (`crates/settings
 | The language's list | 128 wide, at the right of General's title; where a language leaves no room for both, under the title whole |
 | A list a field drops | as wide as its field, 6 from it, rounded 12; rows 30 tall and 2 apart; nine at most, then it scrolls, a fade at the end there is more past |
 
+- They open at General every time, unless a line of the menu bar's menu names another section: the one left was for that time. All the studio's settings do (decided December 29, 2026).
 - The rail's General wears a dot in the accent while Accessibility is missing, and About while a newer Tabflip waits.
 - **A word on what went wrong** (the settings could not be written, nothing opens a link) stands in the top band between the section's name and the window's right, in room that is there in every state, for eight seconds, two lines at most and the whole of it in its label (`Controller::say`).
 - **What a press may change is one size in every state.** The shortcut's line keeps the lines its longest saying takes in the language in use (`note_lines`), and the two previews the room of the largest size.

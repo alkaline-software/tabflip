@@ -1,6 +1,6 @@
 # Switcher
 
-About `crates/tabflip-core/` (`shortcut.rs`, `keys.rs`, `label.rs`, `order.rs`, `switcher.rs`, `look.rs`, `config.rs`, `update.rs`) and `crates/tabflip-app/src/controller.rs`: what a round of the switcher is, which window comes first, what a row says, and where each piece runs.
+About `crates/tabflip-core/` (`shortcut.rs`, `keys.rs`, `label.rs`, `order.rs`, `pointer.rs`, `switcher.rs`, `look.rs`, `config.rs`, `update.rs`) and `crates/tabflip-app/src/controller.rs`: what a round of the switcher is, which window comes first, what a row says, and where each piece runs.
 
 ## Rules
 
@@ -18,9 +18,11 @@ About `crates/tabflip-core/` (`shortcut.rs`, `keys.rs`, `label.rs`, `order.rs`, 
 2. **The windows are listed**: the remembered ones at once, then the round's own look (`Controller::look`: the apps, the stack, each app's windows, the window in front). Each answer is tagged with its round, and one from an older round is dropped. The list's window goes on screen, clear, at the same moment (`Panel::ready`, `docs/platform.md`, The list's window).
 3. **The list shows** once both the appear delay (120 ms by default, `appear_delay_ms`) has passed and the windows are in (`Effect::Show`). A quick press and release picks before the delay, and the list never shows.
 4. **Tab, ⇧Tab, the arrows and the pointer** move the selection (`Effect::Redraw`), and the letters act on it (The letters). Steps taken before the windows are in are counted from the first window and kept.
+   - **A press goes round, and a held key stops at the end** (`Switcher::step`, decided December 29, 2026): Tab held goes down to the last row, ⇧Tab and ↑ held up to the first, and there they wait. The end is a place the hand can let go on without looking, and the next press goes round from it. A key still down as the list closes is kept from the app until it is let go (`Keys::kept`), or its repeats were typed into the window just picked; it opens no new round.
+   - **The pointer counts once it has gone 8 points** from where it was as the list came up (`Pointer`, decided December 29, 2026). The list opens in the middle of the screen, often under the pointer, and a nudge of the mouse chose the row there, so letting go went to the wrong window. A key gives the say back to the keys, until the pointer has gone as far again. A click picks its row at once.
 5. **Letting go of the modifiers, or Return,** picks the selected window (`Effect::Focus`): it is noted as just used and brought to the front off the main thread (`docs/platform.md`, Focus). A click on a row picks that row. Escape closes with nothing changed.
 
-Between rounds, each time another app comes forward, only that app is asked which window is in front, off the main thread, and the window is noted as just used (`Controller::app_activated`), so a window put away later keeps its place among the recent. The remembered windows are the last round's look, or the one taken when the tap starts (`Controller::refresh`).
+Between rounds, each time another app comes forward, only that app is asked which window has the keyboard, off the main thread, and the window is noted as just used (`Controller::app_activated`). It is watched while it is in front (`Controller::watch_front`, `ax::Watch::focus`): it says when another of its windows takes the keyboard, by a click or its own ⌘`, and is asked again then. The remembered windows are the last round's look, or the one taken when the tap starts (`Controller::refresh`).
 
 ## The letters
 
@@ -35,9 +37,20 @@ While the list is up, Q, H, W and M do to the chosen row what they do with ⌘ i
 
 ## Which row comes first
 
-`order::order`: the windows on screen in the order the system stacks them, front to back, so the one in front is first and the one used before it second; then those not on screen (minimized, or their app hidden), most recently used first (`Recent`, the last 256 window numbers); then the rest in the order the apps listed them; then the apps that have no window here, most recently used first. A window an app lists twice is one row.
+`order::order`, by when each window was last used (decided December 29, 2026):
 
-- **An app with no window here** is a row of its own (`Window::alone`), as the system's ⌘Tab has it: one whose windows are all closed, or on another desktop, which picking it goes to. The one in front comes first of all, since it is where the person is, and a quick press goes to the window under it.
+1. the window the person is in: of the app in front, the one with the keyboard, or its top one where that is no row (a dialog's, a palette's);
+2. the windows on screen that were used, the latest first (`Uses`, the last 256);
+3. those on screen never used since Tabflip opened, as the system stacks them, front to back;
+4. those put away (minimized, or their app hidden), the latest used first, and then any the system has no number for;
+5. the apps that have no window here, the latest used first.
+
+A window an app lists twice is one row. The order went by the stack alone before, and a press on an app in the Dock, which brings up all of its windows, put them over the window used just before: a quick press then went to another window of the same app.
+
+- **Used is having had the keyboard**, by the app's own word. A window that gives way to another of its app within 400 ms was passed and not used: a press on one window of an app brings the app forward with the window it had last for a moment (`Uses::seen`).
+- **What was picked in the list is used at once**, and for 300 ms stands against what an app or the system still says (`Uses::pick`, `Uses::front`), so two quick presses one after the other go there and back.
+- **A quick press opens nothing that was put away** while there is a window in sight. With the only window of the app in front minimized, the person is nowhere in the list, and a press goes to the first row, the window used before it (`Switcher::enter`).
+- **An app with no window here** is a row of its own (`Window::alone`), as the system's ⌘Tab has it: one whose windows are all closed, or on another desktop, which picking it goes to. The one in front comes first of all, since it is where the person is. One whose window was used and is on another desktop, or in a full screen, stands where that window was used, among the windows (`private::on_a_desktop` says which are; one closed is on none), so a quick press from a full screen goes back to the desktop it was entered from.
 - **An app left out** in Settings (`Config::left_out`, by its bundle id) is not asked for its windows and has no row. With it in front, the first row is already somewhere else, and a press goes there (`Switcher::enter`).
 - **Tabflip's own Settings** are a row while they are open (`settings::as_row`): an app asks every other of its windows and never itself, and they could not be found from the list.
 

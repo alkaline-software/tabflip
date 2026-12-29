@@ -316,6 +316,7 @@ fn main() {
             c.watch_trust(cx);
             c.watch_keyboard(cx);
             c.watch_changes(cx);
+            c.watch_focus(cx);
             // Looked for once a day while that is on, here and as apps come
             // forward (`Controller::app_activated`).
             c.check_updates(true, cx);
@@ -399,7 +400,7 @@ fn try_update(bundle: &std::path::Path) {
 /// `tabflip --list`: the windows in the switcher's order, one a line.
 fn list() {
     use tabflip_core::label::{labels, Titled};
-    use tabflip_core::order::{order, Place, Recent, Used};
+    use tabflip_core::order::{order, Recent, Used, Uses};
     if !sys::ax::trusted() {
         eprintln!("tabflip: Accessibility is not granted to this terminal; titles will be missing");
     }
@@ -408,8 +409,8 @@ fn list() {
     let mut windows = sys::windows::list(&apps, &stack, &[]).0;
     let alone: Vec<_> = apps.iter().filter(|a| windows.iter().all(|w| w.pid != a.pid)).map(sys::windows::Window::alone).collect();
     windows.extend(alone);
-    let none = Recent::default();
-    let ix = order(&windows, |w| if w.alone { Place::Alone(w.pid) } else { Place::Window(w.id) }, Used { stack: &stack, windows: &none, apps: &none, front: sys::windows::front() });
+    // Nothing was seen used: as in a Tabflip just opened.
+    let ix = order(&windows, sys::windows::Window::place, Used { stack: &stack, windows: &Uses::default(), apps: &Recent::default(), elsewhere: &[], front: sys::windows::front() }).0;
     let ordered: Vec<_> = ix.into_iter().map(|i| &windows[i]).collect();
     let titled: Vec<Titled> = ordered.iter().map(|w| Titled { app_name: &w.app_name, bundle_id: &w.bundle_id, title: &w.title }).collect();
     for (w, label) in ordered.iter().zip(labels(&titled)) {

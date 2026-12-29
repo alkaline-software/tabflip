@@ -1,5 +1,6 @@
 //! The window server's private calls (SkyLight): bringing one window of
-//! another app to the front, and switching the system's ⌘Tab off and on.
+//! another app to the front, asking whether a window is on another desktop,
+//! and switching the system's ⌘Tab off and on.
 //!
 //! Each is looked up by name when first used, so a macOS that renames one
 //! leaves Tabflip running with that one thing missing, not unable to
@@ -75,6 +76,27 @@ pub fn bring_to_front(pid: i32, wid: Option<u32>) -> bool {
         unsafe { post(&psn, bytes.as_ptr()) };
     }
     true
+}
+
+/// Which of the windows are on a desktop, the one shown or another: a window
+/// closed and kept by its app is on none. None of them where the call is
+/// missing, and an app whose windows are elsewhere is then among the last.
+pub fn on_a_desktop(windows: &[u32]) -> Vec<u32> {
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSArray, NSNumber};
+    type Connection = unsafe extern "C" fn() -> i32;
+    type SpacesOf = unsafe extern "C" fn(i32, u32, *const NSArray<NSNumber>) -> *mut NSArray;
+    const EVERY_KIND: u32 = 7;
+    let (Some(connection), Some(spaces_of)) = (symbol(c"SLSMainConnectionID"), symbol(c"SLSCopySpacesForWindows")) else { return Vec::new() };
+    let connection: Connection = unsafe { std::mem::transmute(connection) };
+    let spaces_of: SpacesOf = unsafe { std::mem::transmute(spaces_of) };
+    let me = unsafe { connection() };
+    let there = |id: &u32| {
+        let one = NSArray::from_retained_slice(&[NSNumber::new_u32(*id)]);
+        // Copied, so owned here.
+        unsafe { Retained::from_raw(spaces_of(me, EVERY_KIND, &*one)) }.is_some_and(|spaces| spaces.count() > 0)
+    };
+    windows.iter().copied().filter(there).collect()
 }
 
 type SetEnabled = unsafe extern "C" fn(u32, bool) -> i32;

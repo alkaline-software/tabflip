@@ -174,7 +174,9 @@ impl Global for Open {}
 /// app left out, `shot=<path>` a picture there and then, `print` the list as
 /// it stands. `demo`, `next`, `asked`, `gone` and `end` are the list's own
 /// with sample rows; `press:<key>` gives it a key as the tap does (`tab`,
-/// `back`, `esc`, `return`, `q`, `h`, `w`, `m`).
+/// `back`, `tab-held`, `back-held`, `esc`, `return`, `q`, `h`, `w`, `m`),
+/// and `over:<x>,<y>` moves the pointer in its window. `close` closes
+/// Settings, and `open` opens them as the menu bar's item does.
 pub fn go(step: &str, cx: &mut App) {
     use tabflip_core::keys::Key;
     let list = controller::get(cx);
@@ -184,11 +186,22 @@ pub fn go(step: &str, cx: &mut App) {
         "asked" => return list.update(cx, |c, cx| c.demo_asked(cx)),
         "gone" => return list.update(cx, |c, cx| c.demo_gone(cx)),
         "end" => return list.update(cx, |c, cx| c.demo_close(cx)),
+        "open" => return show(None, cx),
+        "close" => return close(cx),
+        s if s.starts_with("over:") => {
+            let mut at = s["over:".len()..].split(',').filter_map(|n| n.parse().ok()).map(px);
+            let (Some(x), Some(y), Some(panel)) = (at.next(), at.next(), list.read(cx).panel()) else { return };
+            let event = MouseMoveEvent { position: point(x, y), pressed_button: None, modifiers: Modifiers::default() };
+            let _ = AnyWindowHandle::from(panel).update(cx, |_, window, cx| drop(window.dispatch_event(PlatformInput::MouseMove(event), cx)));
+            return;
+        }
         "print" => return println!("{}", list.read(cx).told()),
         s if s.starts_with("press:") => {
             let key = match &s["press:".len()..] {
-                "tab" => Key::Trigger { back: false },
-                "back" => Key::Trigger { back: true },
+                "tab" => Key::Trigger { back: false, held: false },
+                "back" => Key::Trigger { back: true, held: false },
+                "tab-held" => Key::Trigger { back: false, held: true },
+                "back-held" => Key::Trigger { back: true, held: true },
                 "esc" => Key::Escape,
                 "return" => Key::Release,
                 "q" => Key::Act(Act::Quit),
@@ -310,7 +323,7 @@ pub fn go(step: &str, cx: &mut App) {
 }
 
 /// The Settings window brought forward, opened if it is not, on `section`
-/// when one is named, else where it was left.
+/// when one is named, else at its first, or as it is where it is open.
 pub fn show(section: Option<&'static str>, cx: &mut App) {
     let controller = controller::get(cx);
     if let Some(s) = section.and_then(section_named) {
@@ -331,6 +344,10 @@ pub fn show(section: Option<&'static str>, cx: &mut App) {
         }
     }
     sys::windows::forget_names();
+    if section.is_none() {
+        // Opened anew, at the first: the section left was for that time.
+        controller.update(cx, |c, _| c.section = SECTIONS[0].0);
+    }
     // In the Dock before the window opens, so it opens in front.
     sys::in_dock(true);
     let bounds = Bounds::centered(None, SIZE, cx);

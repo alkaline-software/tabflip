@@ -242,11 +242,40 @@ pub fn changes() -> futures::channel::mpsc::UnboundedReceiver<()> {
 }
 
 static CHANGES: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
+static FOCUSES: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
+
+/// A message each time another window of the app in front takes the keyboard
+/// (`ax::Watch::focus`).
+pub fn focuses() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    let _ = FOCUSES.set(tx);
+    rx
+}
+
+/// What it calls.
+pub fn focus_changed() {
+    if let Some(tx) = FOCUSES.get() {
+        let _ = tx.unbounded_send(());
+    }
+}
 
 /// What a change calls. The controller asks whether a round is on.
 pub fn changed() {
     if let Some(tx) = CHANGES.get() {
         let _ = tx.unbounded_send(());
+    }
+}
+
+/// Where the pointer is in a window of ours, in points from its top left,
+/// though it be outside. For one out of the person's way it is where a
+/// script's own events left it.
+pub fn pointer_in(window: &gpui::Window) -> (f32, f32) {
+    match ns_window(window).filter(|_| !behind()) {
+        Some(native) => {
+            let at = native.mouseLocationOutsideOfEventStream();
+            (at.x as f32, (native.frame().size.height - at.y) as f32)
+        }
+        None => (window.mouse_position().x.into(), window.mouse_position().y.into()),
     }
 }
 

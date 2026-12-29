@@ -18,6 +18,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_component::scroll::ScrollableElement as _;
 
+use tabflip_core::pointer::Pointer;
+
 use crate::controller::{self, Controller, Row};
 use crate::scroll::{self, Scrollers};
 use crate::sys::windows::Is;
@@ -39,7 +41,6 @@ const SLIDE: Duration = Duration::from_millis(150);
 /// scroller, and each move to the first or last row scrolled the whole
 /// list by that much.
 pub const EDGE: f32 = 1.;
-const HOVER_AFTER: Duration = Duration::from_millis(250);
 /// How strong a row stands that was asked to go and has not gone.
 const ASKED: f32 = 0.45;
 
@@ -62,6 +63,8 @@ pub struct Panel {
     /// rows may be in before it has gone.
     seen: Drawn,
     motion: Motion,
+    /// Whether the pointer has been reached for, or only lies where the list came up.
+    pointer: Pointer,
     scroll: ScrollHandle,
     scrollers: Rc<Scrollers>,
     /// The size the list was shown at: kept for the round, so a change in
@@ -147,6 +150,7 @@ pub fn open(controller: Entity<Controller>, cx: &mut App) -> Option<WindowHandle
                     left: Glide::rest(0., FOLD_ANIM),
                     seen: Drawn::default(),
                     motion: Motion::default(),
+                    pointer: Pointer::default(),
                     scroll: ScrollHandle::new(),
                     scrollers: Rc::default(),
                     scale: 1.,
@@ -194,8 +198,14 @@ impl Panel {
         // is the one being updated now, so it would never hear of it: the
         // list would be drawn at the size it was opened with, one row.
         window.bounds_changed(cx);
+        self.pointer_rests(window);
         crate::sys::log(format_args!("panel shown, {rows} rows, {height} high"));
         cx.notify();
+    }
+
+    /// The keys have the say from here: the list came up, or one moved the choice.
+    pub fn pointer_rests(&mut self, window: &Window) {
+        self.pointer.rests(crate::sys::pointer_in(window));
     }
 
     /// The window's room for the rows there are now, its top staying where it is: at once for more of them, and once the ones that went have gone for fewer.
@@ -336,7 +346,6 @@ impl Render for Panel {
 
         // Only the rows in sight are built, with one to spare at either end.
         let from = -f32::from(self.scroll.offset().y);
-        let shown = self.shown;
         let rows: Vec<AnyElement> = lines
             .iter()
             .filter(|l| l.top + l.high > from - row_h && l.top < from + room + row_h)
@@ -363,11 +372,8 @@ impl Render for Panel {
                     .gap(px(8. * k))
                     .px(px(9. * k))
                     .when_some(l.ix.filter(|_| self.leaving.is_none()), |d, i| {
-                        // The panel can open under a pointer at rest, and the
-                        // system says the pointer moved as it does; only a move
-                        // made after it is in counts.
-                        d.on_mouse_move(cx.listener(move |p, _, _, cx| {
-                            if shown.elapsed() > HOVER_AFTER {
+                        d.on_mouse_move(cx.listener(move |p, e: &MouseMoveEvent, _, cx| {
+                            if p.pointer.moved((e.position.x.into(), e.position.y.into())) {
                                 p.controller.update(cx, |c, cx| c.hover(i, cx));
                             }
                         }))

@@ -8,7 +8,7 @@
 //! what is held.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -71,6 +71,9 @@ static LETTERS: AtomicU64 = AtomicU64::new(0);
 static UNHEARD: AtomicU64 = AtomicU64::new(0);
 /// The switcher is open: from the shortcut's press to its pick or cancel.
 static OPEN: AtomicBool = AtomicBool::new(false);
+/// The key still down whose press was kept from the app in front;
+/// `Letters::NOWHERE` for none.
+static KEPT: AtomicU16 = AtomicU16::new(Letters::NOWHERE);
 /// Settings is waiting for a shortcut to be pressed.
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
@@ -100,6 +103,7 @@ fn keys() -> Keys {
         letters: Letters([48, 32, 16, 0].map(|by| (letters >> by) as u16)),
         open: is_open(),
         recording: RECORDING.load(Ordering::Relaxed),
+        kept: Some(KEPT.load(Ordering::Relaxed)).filter(|code| *code != Letters::NOWHERE),
     }
 }
 
@@ -137,7 +141,7 @@ extern "C" fn seen(_proxy: Ref, kind: u32, event: Ref, info: Ref) -> Ref {
             flags: unsafe { CGEventGetFlags(event) },
             repeat: unsafe { CGEventGetIntegerValueField(event, REPEAT_FIELD) } != 0,
         },
-        KEY_UP => Seen::Up,
+        KEY_UP => Seen::Up { code: unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) } as u16 },
         FLAGS_CHANGED => Seen::Flags(unsafe { CGEventGetFlags(event) }),
         _ => return event,
     };
@@ -161,6 +165,11 @@ extern "C" fn seen(_proxy: Ref, kind: u32, event: Ref, info: Ref) -> Ref {
     }
     if answer.open != keys.open {
         OPEN.store(answer.open, Ordering::Relaxed);
+    }
+    match seen {
+        Seen::Down { code, repeat: false, .. } => KEPT.store(if answer.keep { code } else { Letters::NOWHERE }, Ordering::Relaxed),
+        Seen::Up { code } if keys.kept == Some(code) => KEPT.store(Letters::NOWHERE, Ordering::Relaxed),
+        _ => {}
     }
     if answer.keep { std::ptr::null_mut() } else { event }
 }

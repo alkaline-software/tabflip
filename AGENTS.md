@@ -33,7 +33,7 @@ Tabflip is an Alkaline Software product, held to the studio's standard:
 - The panel window is opened once and put away with `orderOut` after a clear frame (`docs/platform.md`, The list's window).
 - Settings close by `on_window_closed`, never `on_window_should_close`, which ⌘W never asks (`docs/platform.md`).
 - One copy of gpui: 0.3.0 from crates.io, with `vendor/gpui/` patched in.
-- Other apps are asked only when a round begins or a letter was pressed on the list, and nothing runs at rest (`docs/platform.md`).
+- Other apps are asked only when a round begins or a letter was pressed on the list, between rounds the app in front alone is heard, and nothing runs at rest (`docs/platform.md`).
 
 (`docs/principles.md`, Rules that hold everywhere, has each in full.)
 

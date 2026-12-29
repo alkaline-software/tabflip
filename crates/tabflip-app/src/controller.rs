@@ -11,7 +11,7 @@ use gpui::*;
 use tabflip_core::config::Config;
 use tabflip_core::keys::{Act, Key};
 use tabflip_core::label::{self, Titled};
-use tabflip_core::order::{self, Place, Recent, Used};
+use tabflip_core::order::{self, Recent, Used, Uses};
 use tabflip_core::shortcut::{Invalid, Shortcut};
 use tabflip_core::switcher::{Effect, Switcher};
 use tabflip_core::update;
@@ -58,8 +58,13 @@ pub struct Controller {
     /// When the shortcut was pressed: the list's delay counts from there.
     pressed: Instant,
     /// The windows and the apps as they were last used.
-    recent: Recent,
+    uses: Uses,
     recent_apps: Recent,
+    /// Which window has the keyboard, asked so many times: an answer to an older question than the last heard is dropped.
+    asks: u64,
+    heard: u64,
+    /// The app in front, watched for another of its windows taking the keyboard.
+    front_watch: Option<(i32, sys::ax::Watch)>,
     icons: HashMap<i32, Option<Arc<Image>>>,
     panel: Option<WindowHandle<Panel>>,
     /// A look taken again while the list is up is out, and another is wanted after it.
@@ -82,7 +87,7 @@ pub struct Controller {
     pub asked_trust: bool,
     /// When the language was last changed: the window fades into each new one.
     pub lang_at: Option<Instant>,
-    /// The section Settings open on: where they were left.
+    /// The section Settings are on.
     pub section: &'static str,
     pub update: UpdateView,
     /// Something that went wrong, said over the page in Settings for a while.
@@ -131,7 +136,11 @@ struct Look {
     apps: Vec<Running>,
     windows: Vec<Win>,
     stack: Vec<u32>,
-    focused: Option<u32>,
+    /// The window with the keyboard and its app, and which asking it was.
+    focused: Option<(u32, i32)>,
+    ask: u64,
+    /// The windows used that are on another desktop.
+    elsewhere: Vec<u32>,
     /// The apps that did not answer.
     silent: Vec<i32>,
     /// The windows in the list as it was looked at again.
@@ -140,9 +149,13 @@ struct Look {
 
 /// What is asked on the main thread as a round begins: the app in front, and Tabflip's own window while it is open. The rest is asked off it (`Controller::look`): which of two hundred processes are apps took 8 ms there, and the window server's stack up to as much, by which each list came late.
 struct Here {
+    /// The one just picked in the list, while the system does not say so yet (`Uses::front`).
     front: Option<i32>,
     own: Option<Win>,
 }
+
+/// How many of the windows last used are asked after on the other desktops. A quick press goes to the first of them.
+const ELSEWHERE: usize = 16;
 
 pub struct Global_(pub Entity<Controller>);
 
@@ -169,8 +182,11 @@ impl Controller {
             known: Vec::new(),
             known_apps: Vec::new(),
             pressed: Instant::now(),
-            recent: Recent::default(),
+            uses: Uses::default(),
             recent_apps: Recent::default(),
+            asks: 0,
+            heard: 0,
+            front_watch: None,
             icons: HashMap::new(),
             panel: None,
             looking: false,
@@ -220,6 +236,7 @@ impl Controller {
         sys::tap::set_letters(sys::keyboard::letters());
         self.apply_shortcut();
         self.refresh(cx);
+        self.watch_front(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
             use futures::StreamExt as _;
@@ -324,11 +341,11 @@ impl Controller {
             return;
         }
         let effect = match key {
-            Key::Trigger { back } => {
+            Key::Trigger { back, held } => {
                 self.pressed = Instant::now().checked_sub(ago).unwrap_or_else(Instant::now);
-                self.switcher.trigger(back)
+                self.switcher.trigger(back, held)
             }
-            Key::Step(by) => self.switcher.step(by),
+            Key::Step { by, held } => self.switcher.step(by, held),
             Key::Release => self.switcher.release(),
             Key::Escape => self.switcher.cancel(),
             Key::Act(what) => match self.chosen().is_some_and(|w| what.fits(&w.bundle_id, w.alone)) {
@@ -341,6 +358,14 @@ impl Controller {
             }
         };
         self.effect(effect, cx);
+        if matches!(effect, Some(Effect::Redraw)) {
+            // The keys have the say again, until the pointer is reached for.
+            if let Some(panel) = self.panel {
+                cx.defer(move |cx| {
+                    let _ = panel.update(cx, |p, window, _| p.pointer_rests(window));
+                });
+            }
+        }
     }
 
     fn chosen(&self) -> Option<&Win> {
@@ -372,9 +397,7 @@ impl Controller {
             Some(Effect::Focus(i)) => {
                 self.close(cx);
                 if let Some(w) = self.windows.get(i).cloned() {
-                    if let Some(id) = w.id {
-                        self.recent.touch(id);
-                    }
+                    self.uses.pick(w.id, w.pid, Instant::now());
                     self.recent_apps.touch(w.pid as u32);
                     if w.pid == std::process::id() as i32 {
                         cx.defer(|cx| crate::settings::show(None, cx));
@@ -459,7 +482,7 @@ impl Controller {
             let _ = this.update(cx, |c, cx| {
                 c.looking = false;
                 c.looked(&mut look, &here);
-                c.listed(round, look.windows, &look.apps, &look.stack, &here, true, cx);
+                c.listed(round, look.windows, &look.apps, &look.stack, &look.elsewhere, &here, true, cx);
                 if std::mem::take(&mut c.look_again) {
                     c.look_anew(cx);
                 }
@@ -470,26 +493,27 @@ impl Controller {
 
     /// The app in front and Tabflip's own window, asked on the main thread.
     fn here(&self, cx: &App) -> Here {
-        Here { front: sys::windows::front(), own: crate::settings::as_row(cx) }
+        Here { front: self.uses.front(sys::windows::front(), Instant::now()), own: crate::settings::as_row(cx) }
     }
 
-    /// A round begins: the delay before the list shows starts, from the press itself. The windows last looked at are listed as soon as the window server says which are still on screen, and a fresh look, taken off the main thread, replaces them: an app slow to answer never keeps the list from showing. The window in front is remembered as the latest used when the look comes back; until then it is ranked by the stack, where it is first.
+    /// A round begins: the delay before the list shows starts, from the press itself. The windows last looked at are listed as soon as the window server says which are still on screen, and a fresh look, taken off the main thread, replaces them: an app slow to answer never keeps the list from showing. The window in front is noted as the latest used when the look comes back; until then it is the one last heard to have the keyboard, or the one on top of its app's.
     fn begin(&mut self, round: u64, cx: &mut Context<Self>) {
         self.ready_panel(cx);
         self.asked.clear();
         self.quitting.clear();
         self.look_again = false;
+        self.watch_front(cx);
         let here = self.here(cx);
         let (seen, stack) = futures::channel::oneshot::channel();
         let listing = self.look(Vec::new(), Some(seen), cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(stack) = stack.await {
-                let _ = this.update(cx, |c, cx| c.remembered(round, &stack, &here, cx));
+            if let Ok((stack, elsewhere)) = stack.await {
+                let _ = this.update(cx, |c, cx| c.remembered(round, &stack, &elsewhere, &here, cx));
             }
             let mut look = listing.await;
             let _ = this.update(cx, |c, cx| {
                 c.looked(&mut look, &here);
-                c.listed(round, look.windows, &look.apps, &look.stack, &here, true, cx);
+                c.listed(round, look.windows, &look.apps, &look.stack, &look.elsewhere, &here, true, cx);
             });
         })
         .detach();
@@ -505,7 +529,7 @@ impl Controller {
     }
 
     /// The windows of the last look, those still on screen or put away, of the apps still running. Not where the app in front is one that look did not have, opened since: with no row for where the person is, the count of the steps would begin at the next one (`Switcher::enter`), and a quick press go nowhere. One left out of the list has no row in any look.
-    fn remembered(&mut self, round: u64, stack: &[u32], here: &Here, cx: &mut Context<Self>) {
+    fn remembered(&mut self, round: u64, stack: &[u32], elsewhere: &[u32], here: &Here, cx: &mut Context<Self>) {
         if self.known.is_empty() || self.switcher.is_fresh() {
             return;
         }
@@ -516,31 +540,34 @@ impl Controller {
             return;
         }
         let known = self.known.iter().filter(|w| running.contains(&w.pid) && (w.minimized || w.app_hidden || w.id.is_some_and(|n| stack.contains(&n)))).cloned().collect();
-        self.listed(round, known, &apps, stack, here, false, cx);
+        self.listed(round, known, &apps, stack, elsewhere, here, false, cx);
     }
 
-    /// The apps, their windows, the on-screen stack and the window in front, read off the main thread, ahead of what else waits there: the person's finger is on the key. The stack, in first, goes to `seen` at once.
-    fn look(&self, held: Vec<u32>, seen: Option<futures::channel::oneshot::Sender<Vec<u32>>>, cx: &mut Context<Self>) -> Task<Look> {
+    /// The apps, their windows, the on-screen stack and the window in front, read off the main thread, ahead of what else waits there: the person's finger is on the key. The stack, in first, goes to `seen` at once, with the windows used that are on another desktop.
+    fn look(&mut self, held: Vec<u32>, seen: Option<futures::channel::oneshot::Sender<(Vec<u32>, Vec<u32>)>>, cx: &mut Context<Self>) -> Task<Look> {
         let left_out = self.config.left_out.clone();
+        let uses = self.uses.clone();
+        let ask = self.ask();
         cx.background_executor().spawn_with_priority(Priority::High, async move {
             let started = std::time::Instant::now();
-            let (apps, focused, stack) = std::thread::scope(|scope| {
+            let (apps, focused, stack, elsewhere) = std::thread::scope(|scope| {
                 let apps = scope.spawn(|| {
                     sys::windows::waited_for();
                     sys::windows::apps()
                 });
                 let focused = scope.spawn(sys::windows::focused);
                 let stack = sys::windows::on_screen();
+                let elsewhere = sys::private::on_a_desktop(&uses.out_of_sight(&stack, ELSEWHERE));
                 if let Some(seen) = seen {
-                    let _ = seen.send(stack.clone());
+                    let _ = seen.send((stack.clone(), elsewhere.clone()));
                 }
                 let mut apps = apps.join().unwrap_or_default();
                 apps.retain(|a| !left_out.contains(&a.bundle_id));
-                (apps, focused.join().ok().flatten(), stack)
+                (apps, focused.join().ok().flatten(), stack, elsewhere)
             });
             let (windows, silent) = sys::windows::list(&apps, &stack, &held);
             sys::log(format_args!("looked: {} apps, {} on screen, {} windows, {} silent in {:?}", apps.len(), stack.len(), windows.len(), silent.len(), started.elapsed()));
-            Look { apps, windows, stack, focused, silent, held }
+            Look { apps, windows, stack, focused, ask, elsewhere, silent, held }
         })
     }
 
@@ -549,9 +576,7 @@ impl Controller {
         // An app that did not answer has the windows it had: those still on screen or put away, and those in a list that is up, one of which may be on its way into the Dock.
         let had = self.known.iter().filter(|w| look.silent.contains(&w.pid) && (w.minimized || w.app_hidden || w.id.is_some_and(|n| look.stack.contains(&n) || look.held.contains(&n))));
         look.windows.extend(had.cloned());
-        if let Some(id) = look.focused {
-            self.recent.touch(id);
-        }
+        self.has_keyboard(look.ask, look.focused);
         self.known = look.windows.clone();
         self.known_apps = look.apps.clone();
         let running: HashSet<i32> = look.apps.iter().map(|a| a.pid).chain(here.own.as_ref().map(|w| w.pid)).collect();
@@ -576,7 +601,7 @@ impl Controller {
     }
 
     /// The round's windows with the apps that have none, put in order and labeled: the round's own look when `fresh`, else the ones remembered from the last, which can be shown but not picked from (`Switcher::remembered`). A look taken again while the list is up leaves what stays in its place (`order::steady`), and what went is handed to the panel to go in motion.
-    fn listed(&mut self, round: u64, mut rows: Vec<Win>, apps: &[Running], stack: &[u32], here: &Here, fresh: bool, cx: &mut Context<Self>) {
+    fn listed(&mut self, round: u64, mut rows: Vec<Win>, apps: &[Running], stack: &[u32], elsewhere: &[u32], here: &Here, fresh: bool, cx: &mut Context<Self>) {
         if round != self.switcher.round() || !self.switcher.is_active() {
             return;
         }
@@ -587,10 +612,10 @@ impl Controller {
         let mut seen = HashSet::new();
         rows.retain(|w| seen.insert(w.is));
         let again = self.switcher.is_fresh();
-        let ix = if again {
-            order::steady(&self.windows.iter().map(|w| w.is).collect::<Vec<_>>(), &rows.iter().map(|w| w.is).collect::<Vec<_>>())
+        let (ix, inside) = if again {
+            (order::steady(&self.windows.iter().map(|w| w.is).collect::<Vec<_>>(), &rows.iter().map(|w| w.is).collect::<Vec<_>>()), true)
         } else {
-            order::order(&rows, |w| if w.alone { Place::Alone(w.pid) } else { Place::Window(w.id) }, Used { stack, windows: &self.recent, apps: &self.recent_apps, front: here.front })
+            order::order(&rows, Win::place, Used { stack, windows: &self.uses, apps: &self.recent_apps, elsewhere, front: here.front })
         };
         let ordered: Vec<Win> = ix.into_iter().map(|i| rows[i].clone()).collect();
         // The one selected in the list being replaced stays selected; gone, the one that takes its place is, or the last.
@@ -607,7 +632,6 @@ impl Controller {
         if again {
             self.went(&before);
         }
-        let inside = here.front.is_none_or(|front| self.windows.iter().any(|w| w.pid == front));
         let e = if fresh { self.switcher.listed(round, self.windows.len(), inside) } else { self.switcher.remembered(round, self.windows.len(), inside) };
         if let Some(i) = now {
             self.switcher.keep(i);
@@ -682,10 +706,70 @@ impl Controller {
         if let Some(pid) = sys::windows::front() {
             self.recent_apps.touch(pid as u32);
         }
+        self.ask_keyboard(cx);
+        self.watch_front(cx);
+    }
+
+    /// A question of which window has the keyboard, by its number.
+    fn ask(&mut self) -> u64 {
+        self.asks += 1;
+        self.asks
+    }
+
+    /// The answer: the window is the latest used, unless a later question was answered first.
+    fn has_keyboard(&mut self, ask: u64, focused: Option<(u32, i32)>) {
+        if ask < self.heard {
+            return;
+        }
+        self.heard = ask;
+        if let Some((id, app)) = focused {
+            self.uses.seen(id, app, Instant::now());
+        }
+    }
+
+    fn ask_keyboard(&mut self, cx: &mut Context<Self>) {
+        let ask = self.ask();
         let asked = cx.background_spawn(async { sys::windows::focused() });
         cx.spawn(async move |this, cx| {
-            if let Some(id) = asked.await {
-                let _ = this.update(cx, |c, _| c.recent.touch(id));
+            let focused = asked.await;
+            let _ = this.update(cx, |c, _| c.has_keyboard(ask, focused));
+        })
+        .detach();
+    }
+
+    /// The app in front says when another of its windows takes the keyboard, by a click or its own ⌘`: no app comes forward then, and the window left would be nowhere in the order. The one before is let go of. An app that is still starting hears of no watch, and is asked again as a round begins.
+    fn watch_front(&mut self, cx: &mut Context<Self>) {
+        // A probe copy leaves the person's apps alone.
+        if sys::switcher::lets_be() {
+            return;
+        }
+        let front = sys::windows::front().filter(|pid| *pid != std::process::id() as i32);
+        if self.front_watch.as_ref().map(|w| w.0) == front {
+            return;
+        }
+        self.front_watch = None;
+        let Some(pid) = front else { return };
+        let watch = cx.background_spawn(async move { sys::ax::Watch::focus(pid, sys::focus_changed) });
+        cx.spawn(async move |this, cx| {
+            let watch = watch.await;
+            let _ = this.update(cx, |c, _| {
+                if sys::windows::front() == Some(pid) {
+                    c.front_watch = watch.map(|w| (pid, w));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// What it says, for the app's life.
+    pub fn watch_focus(&mut self, cx: &mut Context<Self>) {
+        let mut focuses = sys::focuses();
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while focuses.next().await.is_some() {
+                if this.update(cx, |c, cx| c.ask_keyboard(cx)).is_err() {
+                    return;
+                }
             }
         })
         .detach();
@@ -726,7 +810,7 @@ impl Controller {
         self.rows = Rc::new(rows);
         // As a press of the shortcut plays it: the panel readied, the list shown once the delay has passed.
         let round = self.switcher.round() + 1;
-        self.switcher.trigger(false);
+        self.switcher.trigger(false, false);
         self.switcher.listed(round, self.rows.len(), true);
         self.ready_panel(cx);
         let delay = Duration::from_millis(self.config.appear_delay_ms());
@@ -742,7 +826,7 @@ impl Controller {
 
     /// `TABFLIP_DEMO_LOOP`: a row down, as Tab does.
     pub fn demo_step(&mut self, cx: &mut Context<Self>) {
-        let e = self.switcher.step(1);
+        let e = self.switcher.step(1, false);
         self.effect(e, cx);
     }
 

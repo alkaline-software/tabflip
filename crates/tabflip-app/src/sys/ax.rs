@@ -262,16 +262,25 @@ extern "C" {
     static kCFRunLoopCommonModes: Ref;
 }
 
-/// One window watched, for as long as this is held: told of when it is
-/// closed, minimized or brought back, which the app says once it is so. A
-/// window's motion into the Dock takes a while, and nothing asks meanwhile.
+/// A window or an app watched, for as long as this is held: what it says of
+/// itself is told as it happens, so nothing asks.
 pub struct Watch(Ref);
 
 unsafe impl Send for Watch {}
 
 impl Watch {
-    /// Off the main thread, since the app is asked; `told` is called on it.
+    /// One window: told of when it is closed, minimized or brought back, which the app says once it is so. A window's motion into the Dock takes a while.
     pub fn on(pid: i32, window: &Element, told: fn()) -> Option<Watch> {
+        Self::of(pid, window, &["AXUIElementDestroyed", "AXWindowMiniaturized", "AXWindowDeminiaturized"], told)
+    }
+
+    /// An app: told of when another of its windows takes the keyboard.
+    pub fn focus(pid: i32, told: fn()) -> Option<Watch> {
+        Self::of(pid, &Element::app(pid)?, &["AXFocusedWindowChanged"], told)
+    }
+
+    /// Off the main thread, since the app is asked; `told` is called on it. None where the app hears of none of it: one that is still starting.
+    fn of(pid: i32, element: &Element, notices: &[&str], told: fn()) -> Option<Watch> {
         extern "C" fn heard(_: Ref, _: Ref, _: Ref, info: Ref) {
             let told: fn() = unsafe { std::mem::transmute(info) };
             told();
@@ -280,8 +289,13 @@ impl Watch {
         if unsafe { AXObserverCreate(pid, heard, &mut observer) } != 0 || observer.is_null() {
             return None;
         }
-        for notice in ["AXUIElementDestroyed", "AXWindowMiniaturized", "AXWindowDeminiaturized"] {
-            unsafe { AXObserverAddNotification(observer, window.0, as_ref(&name(notice)), told as *const () as Ref) };
+        let mut heard_of = false;
+        for notice in notices {
+            heard_of |= unsafe { AXObserverAddNotification(observer, element.0, as_ref(&name(notice)), told as *const () as Ref) } == 0;
+        }
+        if !heard_of {
+            unsafe { CFRelease(observer) };
+            return None;
         }
         unsafe { CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes) };
         Some(Watch(observer))

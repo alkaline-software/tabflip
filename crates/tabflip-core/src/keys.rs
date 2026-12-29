@@ -11,10 +11,11 @@ use crate::shortcut::{self, Shortcut};
 /// What the switcher is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    /// The shortcut, with ⇧ when `back`.
-    Trigger { back: bool },
+    /// The shortcut, with ⇧ when `back`; `held` when its key was not let go
+    /// since the last one and repeats.
+    Trigger { back: bool, held: bool },
     /// Up or down the list.
-    Step(i64),
+    Step { by: i64, held: bool },
     /// The held modifiers were let go, or Return pressed: pick.
     Release,
     Escape,
@@ -96,7 +97,7 @@ impl Default for Letters {
 pub enum Seen {
     /// Pressed, or held down and repeating.
     Down { code: u16, flags: u64, repeat: bool },
-    Up,
+    Up { code: u16 },
     /// The modifiers held changed.
     Flags(u64),
 }
@@ -110,6 +111,8 @@ pub struct Keys {
     pub open: bool,
     /// Settings wait for a shortcut.
     pub recording: bool,
+    /// The key still down whose press was kept from the app in front.
+    pub kept: Option<u16>,
 }
 
 /// What becomes of a key: kept from the app in front or not, what the
@@ -131,8 +134,12 @@ impl Keys {
             Seen::Flags(flags) if open && flags & hold != hold => Answer { said: Some(Key::Release), open: false, ..pass },
             Seen::Flags(_) => pass,
             // A key let go while open is the switcher's too, or the app in
-            // front would see a release with no press.
-            Seen::Up => Answer { keep: open || self.recording, ..pass },
+            // front would see a release with no press; and so is one whose
+            // press was, let go after the list has closed.
+            Seen::Up { code } => Answer { keep: open || self.recording || self.kept == Some(code), ..pass },
+            // Tab still down as ⌘ is let go goes on repeating, and would be
+            // typed into the window just picked.
+            Seen::Down { code, repeat: true, .. } if !open && !self.recording && self.kept == Some(code) => Answer { keep: true, ..pass },
             Seen::Down { code, flags, repeat } => {
                 let mods = flags & shortcut::MODS;
                 if self.recording {
@@ -152,14 +159,19 @@ impl Keys {
                     if !(code == key || grave) || hold == 0 || mods & !shortcut::SHIFT != hold {
                         return pass;
                     }
-                    return Answer { keep: true, said: Some(Key::Trigger { back }), open: true };
+                    // Only a press opens it: a key held down since before
+                    // the modifiers were is not one.
+                    if repeat {
+                        return Answer { keep: true, ..pass };
+                    }
+                    return Answer { keep: true, said: Some(Key::Trigger { back, held: false }), open: true };
                 }
                 let said = match code {
-                    _ if code == key || grave => Some(Key::Trigger { back }),
+                    _ if code == key || grave => Some(Key::Trigger { back, held: repeat }),
                     shortcut::ESCAPE => Some(Key::Escape),
                     shortcut::RETURN | shortcut::KEYPAD_ENTER => Some(Key::Release),
-                    shortcut::UP | shortcut::LEFT => Some(Key::Step(-1)),
-                    shortcut::DOWN | shortcut::RIGHT => Some(Key::Step(1)),
+                    shortcut::UP | shortcut::LEFT => Some(Key::Step { by: -1, held: repeat }),
+                    shortcut::DOWN | shortcut::RIGHT => Some(Key::Step { by: 1, held: repeat }),
                     // Once a press: a key held down repeats, and Q held
                     // would quit one app after another. With the modifiers
                     // that hold the list, or ⌘ beside them where they are
@@ -192,10 +204,10 @@ mod tests {
     #[test]
     fn closed_it_takes_the_shortcut_alone() {
         let k = Keys::default();
-        assert_eq!(k.answer(down(TAB, CMD)), Answer { keep: true, said: Some(Key::Trigger { back: false }), open: true });
-        assert_eq!(k.answer(down(TAB, CMD | SHIFT)).said, Some(Key::Trigger { back: true }));
-        assert_eq!(k.answer(down(GRAVE, CMD)).said, Some(Key::Trigger { back: true }));
-        for other in [down(TAB, 0), down(TAB, CMD | ALT), down(Q, CMD), down(ESCAPE, 0), Seen::Up, Seen::Flags(0), Seen::Flags(CMD)] {
+        assert_eq!(k.answer(down(TAB, CMD)), Answer { keep: true, said: Some(Key::Trigger { back: false, held: false }), open: true });
+        assert_eq!(k.answer(down(TAB, CMD | SHIFT)).said, Some(Key::Trigger { back: true, held: false }));
+        assert_eq!(k.answer(down(GRAVE, CMD)).said, Some(Key::Trigger { back: true, held: false }));
+        for other in [down(TAB, 0), down(TAB, CMD | ALT), down(Q, CMD), down(ESCAPE, 0), Seen::Up { code: TAB }, Seen::Flags(0), Seen::Flags(CMD)] {
             assert_eq!(k.answer(other), Answer { keep: false, said: None, open: false }, "{other:?}");
         }
     }
@@ -203,15 +215,38 @@ mod tests {
     #[test]
     fn open_it_keeps_every_key_and_lets_modifiers_pass() {
         let k = open();
-        assert_eq!(k.answer(down(DOWN, CMD)), Answer { keep: true, said: Some(Key::Step(1)), open: true });
+        assert_eq!(k.answer(down(DOWN, CMD)), Answer { keep: true, said: Some(Key::Step { by: 1, held: false }), open: true });
         assert_eq!(k.answer(down(A, CMD)), Answer { keep: true, said: None, open: true });
-        assert_eq!(k.answer(Seen::Up), Answer { keep: true, said: None, open: true });
+        assert_eq!(k.answer(Seen::Up { code: TAB }), Answer { keep: true, said: None, open: true });
         assert_eq!(k.answer(down(ESCAPE, CMD)), Answer { keep: true, said: Some(Key::Escape), open: false });
         assert_eq!(k.answer(down(RETURN, CMD)).said, Some(Key::Release));
         assert_eq!(k.answer(Seen::Flags(CMD | SHIFT)), Answer { keep: false, said: None, open: true });
         assert_eq!(k.answer(Seen::Flags(SHIFT)), Answer { keep: false, said: Some(Key::Release), open: false });
         // Their release missed, the next key is let through.
         assert_eq!(k.answer(down(A, 0)), Answer { keep: false, said: Some(Key::Release), open: false });
+    }
+
+    #[test]
+    fn a_key_held_says_so_and_opens_nothing() {
+        let held = |code, flags| Seen::Down { code, flags, repeat: true };
+        assert_eq!(open().answer(held(TAB, CMD)).said, Some(Key::Trigger { back: false, held: true }));
+        assert_eq!(open().answer(held(TAB, CMD | SHIFT)).said, Some(Key::Trigger { back: true, held: true }));
+        assert_eq!(open().answer(held(DOWN, CMD)).said, Some(Key::Step { by: 1, held: true }));
+        assert_eq!(Keys::default().answer(held(TAB, CMD)), Answer { keep: true, said: None, open: false });
+    }
+
+    /// ⌘ let go with Tab still down, or a row clicked: neither the repeats nor the release is the app's, and the next press is a new one.
+    #[test]
+    fn a_key_still_down_as_the_list_closes_is_not_typed() {
+        let k = Keys { kept: Some(TAB), ..Keys::default() };
+        for flags in [0, CMD] {
+            assert_eq!(k.answer(Seen::Down { code: TAB, flags, repeat: true }), Answer { keep: true, said: None, open: false });
+        }
+        assert!(k.answer(Seen::Up { code: TAB }).keep);
+        assert!(!k.answer(Seen::Up { code: A }).keep);
+        assert!(!k.answer(Seen::Down { code: A, flags: 0, repeat: true }).keep);
+        assert!(!k.answer(down(TAB, 0)).keep);
+        assert_eq!(k.answer(down(TAB, CMD)).said, Some(Key::Trigger { back: false, held: false }));
     }
 
     #[test]
@@ -228,7 +263,7 @@ mod tests {
         assert_eq!(alt.answer(down(Q, ALT | CMD)).said, Some(Key::Act(Act::Quit)));
         // The shortcut's own key is the shortcut's first.
         let w = Keys { shortcut: Shortcut { hold: ALT, key: 13 }, ..open() };
-        assert_eq!(w.answer(down(13, ALT)).said, Some(Key::Trigger { back: false }));
+        assert_eq!(w.answer(down(13, ALT)).said, Some(Key::Trigger { back: false, held: false }));
     }
 
     /// On a French keyboard Q is where the US A is, and M beside L.
@@ -254,7 +289,7 @@ mod tests {
     fn recording_says_what_was_pressed_and_keeps_it() {
         let k = Keys { recording: true, ..Keys::default() };
         assert_eq!(k.answer(down(TAB, ALT)), Answer { keep: true, said: Some(Key::Recorded { flags: ALT, key: TAB }), open: false });
-        assert!(k.answer(Seen::Up).keep);
+        assert!(k.answer(Seen::Up { code: TAB }).keep);
     }
 
     #[test]
