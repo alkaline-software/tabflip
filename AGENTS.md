@@ -20,6 +20,7 @@ Tabflip is an Alkaline Software product, held to the studio's standard:
 
 ## Rules that hold everywhere
 
+- **The person first.** Someone opens, presses, scrolls or closes a thing expecting something, and the product does that. Before building, write the expectation in one sentence; what was done for a moment (a zoom, a find) is not remembered; a fault reported is an expectation broken, looked for everywhere. (`docs/principles.md`, The person first)
 - The system's ⌘Tab is always given back: at launch, at quit, on a signal, in the panic hook, by a guard process whatever else ends Tabflip, and as Accessibility goes or the app hangs (`docs/platform.md`).
 - One Tabflip runs at a time; a probe copy with its own `TABFLIP_HOME` ends none, and leaves ⌘Tab, the keyboard and the person's windows alone (`docs/platform.md`).
 - The key tap runs on a thread of its own, and its callback only matches and forwards (`docs/platform.md`).
