@@ -6,6 +6,7 @@ Where each part is, a line a file.
 AGENTS.md         this file
 CHANGELOG.md      what each release changed, for the person installing it
 docs/             attribution.md, design.md, switcher.md, platform.md, probing.md, optimize.md, release.md
+records/          what every optimization pass timed, looked at and left, a row a thing (optimize.csv), read and written with scripts/records.R
 crates/tabflip-core/src/
   keys.rs         what becomes of a key: kept or passed, and what the switcher is told; the letters
   shortcut.rs     held modifiers and a Mac key code; config text "cmd-tab"; display "⌘ Tab"
@@ -30,6 +31,6 @@ crates/tabflip-app/src/
   sys/            every macOS call: switcher (the system's ⌘Tab taken and given back, and its guard), tap, keyboard (where the letters are), ax, windows, focus, act (the letters), private (SkyLight), status_item, and placement, languages, login and the Dock in mod.rs
 crates/icons/     the studio's icons, the same crate in every product (`crates/icons` of the standards' template)
 crates/settings-panel/  what the settings are built from, the same crate in every product: the sizes, a group, a row, a list's field, the plan of the sections
-scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, licenses.R and licenses/ (the notices of all that is linked in), languages.R, press-diff.R, corners.R and film.R (a probe's pictures checked)
+scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, licenses.R and licenses/ (the notices of all that is linked in), languages.R, press-diff.R, corners.R and film.R (a probe's pictures checked), records.R (records/)
 vendor/           gpui, gpui-component and block, each with an UPSTREAM.md
 ```

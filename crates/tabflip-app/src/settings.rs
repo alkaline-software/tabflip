@@ -299,6 +299,12 @@ pub fn go(step: &str, cx: &mut App) {
             let tall = s["tall:".len()..].parse().map_or(LEAST.height, px);
             let _ = AnyWindowHandle::from(handle).update(cx, |_, window, _| window.resize(size(SIZE.width, tall)));
         }
+        s if s.starts_with("size:") => {
+            let mut n = s["size:".len()..].split(',').filter_map(|n| n.parse().ok()).map(px);
+            if let (Some(w), Some(h)) = (n.next(), n.next()) {
+                let _ = AnyWindowHandle::from(handle).update(cx, |_, window, _| window.resize(size(w, h)));
+            }
+        }
         other => eprintln!("tabflip: no such step: {other}"),
     }
 }
@@ -1136,7 +1142,7 @@ fn open(url: &str, cx: &mut App) {
 
 /// A field that drops a list (`settings_panel::pick`), lit under the pointer
 /// and while its list is open. It notes where it is drawn, for the list to
-/// hang off it.
+/// hang off it, and is marked, for the list to go where it goes.
 fn list_field(id: &'static str, mark: Option<AnyElement>, words: impl Into<SharedString>, open: bool, at: &Rc<Cell<Option<Bounds<Pixels>>>>, theme: &gpui_component::Theme) -> Stateful<Div> {
     let at = at.clone();
     let light = format!("field-{id}");
@@ -1147,6 +1153,7 @@ fn list_field(id: &'static str, mark: Option<AnyElement>, words: impl Into<Share
         // A press on it is not a drag of the window's top.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
+        .child(gpui::mark(id))
 }
 
 /// What is written on a color: ink on a light one, white on the rest.

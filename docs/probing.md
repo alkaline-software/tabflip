@@ -32,7 +32,7 @@ TABFLIP_HOME=<scratch>/home TABFLIP_SETTINGS=switcher TABFLIP_GO="dark" TABFLIP_
 | `TABFLIP_DEMO_LOOP` | a folder: the list shown and put away four times, as rounds are, two rows down each round, writing `demo0.png`… there |
 | `TABFLIP_FRAME_LOG` | each frame of the highlight's slide written to the dev log with its time |
 
-`TABFLIP_GO` and `TABFLIP_LIST` take `wait=<ms>` and `shot=<path>` (a picture there and then) among their steps. `TABFLIP_GO` steps: `dark`, `light`; `pick:language` and `pick:left` (a press on the field of a list); `key:<key>` (`key:down`, `key:escape`); `move:<x>,<y>`, `click:<x>,<y>`, `tap:<x>,<y>` (a press with no frame in it) and `wheel:<x>,<y>,<dy>`, the pointer's own events; `fresh` (the window drawn anew); `left:<bundle id>` (an app left out); `trouble` (what went wrong said over the page); `language:<code>`; `section:<key>`; `untrusted` and `asked` (Accessibility not given, before and after one Allow); `record` (the shortcut's field waiting for keys); `check` (a check for updates, as the button asks for one, over the network); `unreachable` (a check that could not reach GitHub); `newer` (a newer version found: About's dot and the Update button; nothing is fetched); `downloading`, `installing` and `failed` (what comes of it).
+`TABFLIP_GO` and `TABFLIP_LIST` take `wait=<ms>` and `shot=<path>` (a picture there and then) among their steps. `TABFLIP_GO` steps: `dark`, `light`; `pick:language` and `pick:left` (a press on the field of a list); `key:<key>` (`key:down`, `key:escape`); `move:<x>,<y>`, `click:<x>,<y>`, `tap:<x>,<y>` (a press with no frame in it) and `wheel:<x>,<y>,<dy>`, the pointer's own events; `fresh` (the window drawn anew); `size:<w>,<h>` (the window that wide and that tall, as a hand on its edge makes it: with a list open, the list is seen to go where its field goes); `left:<bundle id>` (an app left out); `trouble` (what went wrong said over the page); `language:<code>`; `section:<key>`; `untrusted` and `asked` (Accessibility not given, before and after one Allow); `record` (the shortcut's field waiting for keys); `check` (a check for updates, as the button asks for one, over the network); `unreachable` (a check that could not reach GitHub); `newer` (a newer version found: About's dot and the Update button; nothing is fetched); `downloading`, `installing` and `failed` (what comes of it).
 
 A bug that shows only from the second round on (a resize gpui never heard of) shows in `TABFLIP_DEMO_LOOP` and not in `TABFLIP_SHOT`. With `TABFLIP_FRAME_LOG`, the frames of a slide are 16.7 ms apart on a 60 Hz display.
 
@@ -68,11 +68,11 @@ prints the windows in the switcher's order, and the apps with none, with their l
 
 ## Measuring
 
-A speed-up starts from a number and ends with another. The stopwatch goes in a copy and comes out when it is done; none is kept. What was found, and what was measured and left, is in the log of `docs/optimize.md`.
+A speed-up starts from a number and ends with another. The stopwatch goes in a copy and comes out when it is done; none is kept. What was found, and what was measured and left, is in `records/optimize.csv` (`docs/optimize.md`).
 
 - **At rest:** `top -pid <pid> -stats cpu,idlew,mem`, with Settings closed and open. Tabflip at rest is at about 0% with a few wakeups a second.
 - **A frame:** the time from the top of `render` to a `canvas` laid last in the view's root, which paints after everything else in it. `window.on_next_frame` comes back at the display's next frame, 16.7 ms on a 60 Hz display whatever the frame cost, so it measures the display, not the app. A hover draws the window whole, so whatever `render` calls costs that much at every hover. A frame has about 16 ms.
 - **A wait outside a frame:** a timer of 5 ms on the main thread that prints any gap over 30 ms. It finds a slow question to the system that no frame shows.
 - **A round:** the dev log's `looked:` line says how many apps were asked and how long the look took; the list shows from the windows last seen while it runs.
-- **Not from `--list`** for anything AppKit draws: it runs without an `NSApplication`, and there an app's icon took up to 450 ms that took 0.5 ms in the app (`docs/optimize.md`, Log).
+- **Not from `--list`** for anything AppKit draws: it runs without an `NSApplication`, and there an app's icon took up to 450 ms that took 0.5 ms in the app (`docs/optimize.md`, Rules).
 - **Nothing lost:** what the switcher lists (`--list`) is compared with the old build's, kept beside the new one.

@@ -11,7 +11,7 @@
 7. **New icons**, the studio's own, and hovers that fade. Menus, pages and scroll bars fade where they stand.
 8. **Settings are in the list** while they are open, and an update never puts your choices back.
 9. **The list comes up sooner** after the press.
-10. **Settings laid out anew,** as in Alkaline's other apps and at their size: the shortcut, the list's size and the apps to leave out are on Switcher, with the list as it will come up.
+10. **Settings laid out anew,** as in Alkaline's other apps and at their size: the shortcut, the list's size and the apps to leave out are on Switcher, with the list as it will come up. A list stays by its button as the window changes size.
 
 ## v0.2.5
 

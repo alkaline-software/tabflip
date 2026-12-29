@@ -1,0 +1,48 @@
+date,version,commit,part,item,unit,before,after,status,note
+2026-12-09,0.2.5,b4e1ab1,launch,The wordmark's face found (ui::find_faces),ms,144,1.5,done,"It listed every installed family. Asked for by name (sys::has_font_family), the same face is found. Median of five runs, dev build, load about 13."
+2026-12-09,0.2.5,b4e1ab1,launch,From main to the menu bar item in place,ms,294,137,done,"Median of five runs, dev build, load about 13."
+2026-12-09,0.2.5,b4e1ab1,paths,The first config::home with neither the old folder nor the new there,ms,26,0.034,done,"It ran pgrep whenever its folder was missing. It looks for another copy only when there is an old folder to move, 35 to 43 then, once. Median of five runs, dev build, load about 13."
+2026-12-09,0.2.5,b4e1ab1,paths,config::home after its first call,us,,0.07,checked,No disk and no process.
+2026-12-09,0.2.5,b4e1ab1,paths,config::path after its first call,us,,0.11,checked,Only loading and saving the settings call it.
+2026-12-09,0.2.5,b4e1ab1,paths,The first config::home at a launch after the move,us,,8,checked,One look whether the folder is there.
+2026-12-09,0.2.5,b4e1ab1,tap,The tap's callback for a key that passes,us,,0.004,checked,"A throwaway test with the system's own key events. It takes no lock, and the main thread never waits on it."
+2026-12-09,0.2.5,b4e1ab1,tap,"The tap's callback for the shortcut, matched and sent",us,,0.014,checked,A throwaway test with the system's own key events.
+2026-12-09,0.2.5,b4e1ab1,press,"The apps asked for at a press (windows::apps), 14 of them",ms,,0.15,checked,"Median of 21 calls, asked again at once: AppKit answered from what it keeps for the turn. The next pass timed it at 7 to 8 at a press."
+2026-12-09,0.2.5,b4e1ab1,press,The window server's stack at a press (windows::on_screen),ms,,0.33,checked,Median of 21 calls.
+2026-12-09,0.2.5,b4e1ab1,press,The order of 60 windows,us,,18,checked,"17 to 19, twice a round. A throwaway test."
+2026-12-09,0.2.5,b4e1ab1,press,The labels of 60 windows,ms,,0.28,checked,"0.2 to 0.36, twice a round. The check for twins compares each row with every other. A throwaway test."
+2026-12-09,0.2.5,b4e1ab1,press,"The icon of an app first seen, drawn on the main thread",ms,,0.6,checked,"0.4 to 0.8, 3 for the first. If it is found slow in the app itself, it moves to the background executor. In --list, with no NSApplication, 14 took 560."
+2026-12-09,0.2.5,b4e1ab1,press,"The icons of 15 apps at once, the tap's first look",ms,,6.5,checked,"5 to 8, and 46 once with the system's caches cold. Kept after that."
+2026-12-09,0.2.5,b4e1ab1,list,The list with 6 rows: a frame,ms,,0.19,checked,"0.21 at the 90th percentile. To a canvas painted last, about 145 frames of TABFLIP_DEMO_LOOP, two runs."
+2026-12-09,0.2.5,b4e1ab1,list,The list with 60 rows: a frame,ms,,0.75,checked,"0.80 at the 90th percentile. To a canvas painted last, two runs. Put away, the list draws nothing."
+2026-12-09,0.2.5,b4e1ab1,settings,General: a frame,ms,,0.51,checked,"0.65 at the 90th percentile, three runs."
+2026-12-09,0.2.5,b4e1ab1,settings,Customize: a frame,ms,,0.44,checked,"0.48 at the 90th percentile, three runs."
+2026-12-09,0.2.5,b4e1ab1,settings,About: a frame,ms,,0.36,checked,"0.40 at the 90th percentile, three runs."
+2026-12-09,0.2.5,b4e1ab1,rest,"At rest after a passing note, Settings closed and open on About",%,,0,checked,No idle wakeups over 20 s. A note sets two one-shot timers at its first draw.
+2026-12-09,0.2.5,b4e1ab1,memory,At rest after a passing note and its window closed,MB,,65,checked,Dev build.
+2026-12-09,0.2.5,b4e1ab1,launch,gpui and gpui-component starting,ms,,95,checked,"From main. The toolkit's, once."
+2026-12-09,0.2.5,b4e1ab1,launch,The list's window opened,ms,,32.5,checked,"27 to 38, once."
+2026-12-09,0.2.5,b4e1ab1,launch,The menu bar item made,ms,,13,checked,6.5 of it its five lines' icons drawn by resvg. Once.
+2026-12-27,0.2.6,6ce0c27,press,The press to the list's first painted frame,ms,155.3,138.5,done,"150.1 to 158.6 before, 136.7 to 139.9 after; 120 is the list's delay, which counts from the press now. 33 rounds, dev builds turn about, a busy Mac."
+2026-12-27,0.2.6,6ce0c27,press,The press to the list being told to show,ms,138.2,122.2,done,"135.3 to 141.5 before, 121.3 to 125.3 after, 120 of it the delay. 33 rounds, dev builds turn about, a busy Mac."
+2026-12-27,0.2.6,6ce0c27,press,The main thread held as a round begins,ms,11.9,0.19,done,"10.0 to 14.9 before. AppKit was asked which of 204 processes are apps, 7 to 8, and the window server its stack; both are off the main thread (Controller::look). 33 rounds, dev builds turn about, a busy Mac."
+2026-12-27,0.2.6,6ce0c27,press,"The press to the round's own look in, which a quick press waits for",ms,16.6,12.6,done,"14.2 to 62.5 before, 11.4 to 19.2 after. The look's threads ran at the default priority (windows::waited_for). 33 rounds, dev builds turn about, a busy Mac."
+2026-12-27,0.2.6,6ce0c27,press,A quick press after an app was opened since the last look,,,,done,"It stayed where it was, the remembered list having no row for the app. The remembered windows are left out of such a round (Controller::remembered)."
+2026-12-27,0.2.6,6ce0c27,press,The list of windows asked of 25 apps,ms,3.4,3.0,done,"2.8 to 8.6 before, 2.3 to 15.8 after, within the noise. Each window was asked four questions, each a trip to its app; now one (ax::Element::values)."
+2026-12-27,0.2.6,6ce0c27,settings,The main thread held as the picker of apps opens,,,,done,"24 to 28 ms, 93 the first time. None now."
+2026-12-27,0.2.6,6ce0c27,settings,"The names of the apps left out, asked of the system at every frame",,,,done,0.1 ms an app and 39 the first time. They are kept while Settings are open.
+2026-12-27,0.2.6,6ce0c27,program,The release's binary,MB,27.5,19.9,done,"One SVG engine in place of two, 1.9, and the program linked as one (lto fat, one codegen unit): 572 s of the processor to build, 520 before."
+2026-12-27,0.2.6,6ce0c27,list,From the list told to show to its first painted frame,ms,,15,checked,"The display link starts from rest. The list fades in by the clock, so a frame drawn sooner would be drawn clear."
+2026-12-27,0.2.6,6ce0c27,list,The list with 30 windows: a frame,ms,,0.25,checked,0.22 to 0.28. It makes two strings a row in sight.
+2026-12-27,0.2.6,6ce0c27,launch,From main to the menu bar item in place,ms,,152.5,checked,About 140 to 165 at a load of 9 to 150.
+2026-12-27,0.2.6,6ce0c27,memory,At rest,MB,,22,checked,"The release's build in a bundle. No idle wakeups, 0%."
+2026-12-27,0.2.6,6ce0c27,memory,Once the list has shown,MB,,40,checked,"The release's build in a bundle. Rounds three a second hold up to 160 of the graphics driver's, given back within seconds of rest."
+2026-12-27,0.2.6,6ce0c27,memory,Settings opened 90 times,MB,,34,checked,The release's build in a bundle.
+2026-12-27,0.2.6,6ce0c27,memory,The guard,MB,,1.4,checked,No wakeups.
+2026-12-27,0.2.6,6ce0c27,press,"A press as the person's finger makes it, through the tap",,,,left,Not timed: a probe copy has no tap.
+2026-12-28,0.2.6,38b7051,settings,"Menus, sheets and pages that fade where they stand, and a box's edge drawn once",,,,checked,Each change takes something away from a frame and adds no call to one. Read and not timed.
+2026-12-28,0.2.6,38b7051,engine,"Round corners told to what is in a box, scroll bars, a frame owed: the engine and the shared crates",,,,checked,Timed in Sekai. Their measures are in the standards' record.
+2026-12-28,0.2.6,48fd739,rest,Settings open and untouched: the processor in ten seconds,s,,0.01,checked,The list was not timed again: a row of it is drawn as before.
+2026-12-28,0.2.6,48fd739,engine,Boxes that cut what they hold to their curves: the engine and the shared crates,,,,checked,Timed in Sekai: no frame is longer for it. Their measures are in the standards' record.
+2026-12-29,0.2.6,b054932,rest,Settings open and untouched: the processor in ten seconds,s,,0,checked,"Nothing taken, four other apps opening beside it."
+2026-12-29,0.2.6,b054932,engine,The engine and the widgets' second frame: the engine and the shared crates,,,,checked,Timed for every app at once. Their measures are in the standards' record.

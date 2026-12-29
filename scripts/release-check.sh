@@ -19,6 +19,9 @@ said=$(xcrun notarytool history --keychain-profile "${TABFLIP_NOTARY_PROFILE:-no
   || fail "the notary service cannot be reached with the saved credential (docs/release.md, When something fails):
 ${said##*Error: }"
 
+# What is kept over time is in its columns (docs/docs.md of the standards, Records).
+Rscript scripts/records.R --check || fail "a record is not as it should be (Rscript scripts/records.R --check)"
+
 # It thanks those whose work the app is built on (docs/docs.md of the standards, The README).
 grep -q "^## Acknowledgments" README.md || fail "README.md has no Acknowledgments"
 
