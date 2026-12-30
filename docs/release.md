@@ -94,14 +94,11 @@ It refuses unless `release-check.sh` passed on the tag's commit and both images 
 
 ### 7. Install the release build
 
-Drag from the disk image, or:
+```
+scripts/release-install.sh X.Y.Z
+```
 
-```
-hdiutil attach dist/tabflip-mac-arm64.dmg
-ditto "/Volumes/Tabflip vX.Y.Z/Tabflip.app" /Applications/Tabflip.app
-hdiutil detach "/Volumes/Tabflip vX.Y.Z"
-open /Applications/Tabflip.app
-```
+It puts the new bundle beside the old and in its place by a rename, never copied over it, since the installed app may be running and a copy over a running app's executable can end it. While the old one runs its files are kept, in `~/Library/Caches/Tabflip-replaced.noindex`, until the next install: with them deleted the system refuses every question about its windows, and nothing can move or read them (Mado, December 30, 2026).
 
 Tabflip opens with no window and no Dock icon, only its item in the menu bar, and takes ⌘Tab as soon as Accessibility is given. The release build has its own entry in Privacy & Security ("Tabflip"), apart from the dev build's ("Tabflip dev"), so its first launch opens Settings on General, where Allow is. A later release, signed with the same Developer ID, keeps the grant. Two copies never run at once (`docs/platform.md`, One Tabflip at a time): `scripts/dev-app.sh` quits an installed copy before opening the build, and step 8 hands back.
 
