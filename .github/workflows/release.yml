@@ -1,13 +1,10 @@
 name: release
 
-# Disk images, built when a version tag is pushed (`git tag v0.1.0 && git
-# push --tags`), attached to a draft GitHub Release under stable names with
-# the tag's section of CHANGELOG.md as its notes. These are ad-hoc signed;
-# the Developer ID holder puts notarized ones over them and publishes the
-# draft (scripts/release-publish.sh, docs/release.md).
+# Not part of a release: that is built, checked and published from the
+# signer's Mac (docs/release.md). By hand, on a tag, this builds the
+# installers on GitHub's runners into a draft, for when no such Mac is at
+# hand: `gh workflow run release --ref vX.Y.Z`.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

@@ -1,11 +1,9 @@
 name: rust
 
-# The core's tests and an app build on every push and pull request.
-# Tabflip is a Mac's alone, so macOS is the one runner.
+# The tests and a build for a pull request someone sends, and by hand. Our
+# own work is tested and built on this studio's Mac, which is many times
+# faster (scripts/release-check.sh, docs/release.md).
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["*.md"]
   pull_request:
     paths-ignore: ["*.md"]
   workflow_dispatch:
