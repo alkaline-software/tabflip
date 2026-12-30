@@ -48,6 +48,8 @@ cargo check -p tabflip-app
 
 ### 2. Write the changelog section
 
+What is made and waits for this release is in the studio's list: `Rscript scripts/records.R todo tabflip`, run in `standards`, its rows marked `release`.
+
 Add `## vX.Y.Z` to `CHANGELOG.md`, newest first, written for the person installing the app: what changed for them, not which files moved. A numbered list, a topic in bold and then one sentence, small fixes gathered under **Fixes**, ten items at most. `release-check.sh` refuses a version with no section, and `scripts/release-notes.sh X.Y.Z` prints what the release page will show.
 
 When a dependency, a face or a set of icons came or went since the last release, `Rscript scripts/licenses.R` writes the notices again (`crates/tabflip-app/assets/licenses.txt`); step 3 stops where they are behind.
@@ -116,6 +118,8 @@ scripts/release-clean.sh
 - If the dev build was running it quits it, since it has no files left, and opens `/Applications/Tabflip.app` in its place.
 
 It refuses in two cases: the installed copy is not a notarized release, or `dist/` holds images of a version that is not published (a redo of the release wants them).
+
+Then what waited for the release is marked as out, in `standards`: `Rscript scripts/records.R todo --shipped tabflip`.
 
 ## Redoing a release under the same tag
 
