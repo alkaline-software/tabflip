@@ -32,6 +32,6 @@ crates/tabflip-app/src/
   sys/            every macOS call: switcher (the system's ⌘Tab taken and given back, and its guard), tap, keyboard (where the letters are), ax, windows, focus, act (the letters), private (SkyLight), status_item, and placement, languages, login and the Dock in mod.rs
 crates/icons/     the studio's icons, the same crate in every product (`crates/icons` of the standards' template)
 crates/settings-panel/  what the settings are built from, the same crate in every product: the sizes, a group, a row, a list's field, the plan of the sections
-scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, licenses.R and licenses/ (the notices of all that is linked in), languages.R, press-diff.R, corners.R and film.R (a probe's pictures checked), records.R (records/)
+scripts/          dev-app.sh, make-dev-cert.sh, make-icon.sh and icon/, make-readme-gif.sh and readme/, dmg/, release-*.sh, vm-clean.R (the virtual machines emptied after a release), licenses.R and licenses/ (the notices of all that is linked in), languages.R, press-diff.R, corners.R and film.R (a probe's pictures checked), records.R (records/)
 vendor/           gpui, gpui-component and block, each with an UPSTREAM.md
 ```

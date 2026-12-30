@@ -114,10 +114,13 @@ scripts/release-clean.sh
 
 - It runs `cargo clean`, which deletes `target/`: every build made while developing and for the release (debug, release, the Intel target), and with it the dev build's bundle.
 - It deletes `dist/`, the two disk images, which are on the release by now.
+- It empties the virtual machines (`scripts/vm-clean.R`).
 - It asks Spotlight for every `Tabflip.app` and fails if there is one other than `/Applications/Tabflip.app`.
 - If the dev build was running it quits it, since it has no files left, and opens `/Applications/Tabflip.app` in its place.
 
 It refuses in two cases: the installed copy is not a notarized release, or `dist/` holds images of a version that is not published (a redo of the release wants them).
+
+`vm-clean.R` empties VMPal's `Windows 11` and `Ubuntu 26`, whichever product left things there: the installers tried, the builds, the trash, the system's old updates and restore points, the machines' snapshots. The freed room goes back to the Mac. The system, the installed app and the build tools stay. A machine that has not run since it was last emptied is passed over, and one with another release's build in it is left to that release. Each is started, emptied and shut down in under a minute, or some minutes after Windows has updated itself, so `release-clean.sh` runs in the background.
 
 Then what waited for the release is marked as out, in `standards`: `Rscript scripts/records.R todo --shipped tabflip`.
 
