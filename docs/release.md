@@ -95,7 +95,9 @@ scripts/release-publish.sh X.Y.Z
 
 It refuses unless `release-check.sh` passed on the tag's commit and both images are notarized, stapled and newer than that commit; then it uploads them to a draft, holds each to the checksum GitHub has for it, and publishes the draft as the latest release. A draft is not out: `releases/latest`, which the app's update check follows, names only published releases. The release is not done until it prints "published with notarized Mac images".
 
-### 7. Install the release build
+### 7. Install the release build, where Tabflip is kept
+
+This step is for a Mac whose person uses Tabflip: `/Applications/Tabflip.app` is there already, or they ask for it. On any other it is passed over, since an installed Tabflip takes ⌘Tab from a person who did not ask for that. Step 8 does without it.
 
 ```
 scripts/release-install.sh X.Y.Z
@@ -107,7 +109,7 @@ Tabflip opens with no window and no Dock icon, only its item in the menu bar, an
 
 ### 8. Delete the compiled files
 
-Every release has this step, without being asked, once the release is confirmed done: step 6 printed "published with notarized Mac images" and the installed copy opens. Nothing compiled is kept between releases; disk space is worth more than the minutes the next build takes.
+Every release has this step, without being asked, once the release is confirmed done: step 6 printed "published with notarized Mac images" and the installed copy, where there is one, opens. Nothing compiled is kept between releases; disk space is worth more than the minutes the next build takes.
 
 ```
 scripts/release-clean.sh
@@ -117,9 +119,9 @@ scripts/release-clean.sh
 - It deletes `dist/`, the two disk images, which are on the release by now.
 - It empties the virtual machines (`scripts/vm-clean.R`).
 - It asks Spotlight for every `Tabflip.app` and fails if there is one other than `/Applications/Tabflip.app`.
-- If the dev build was running it quits it, since it has no files left, and opens `/Applications/Tabflip.app` in its place.
+- If the dev build was running it quits it, since it has no files left, and opens `/Applications/Tabflip.app` in its place, where it is installed.
 
-It refuses in two cases: the installed copy is not a notarized release, or `dist/` holds images of a version that is not published (a redo of the release wants them).
+It refuses in two cases: there is an installed copy and it is not a notarized release, or `dist/` holds images of a version that is not published (a redo of the release wants them).
 
 `vm-clean.R` empties VMPal's `Windows 11` and `Ubuntu 26`, whichever product left things there: the installers tried, the builds, the trash, the system's old updates and restore points, the machines' snapshots. The freed room goes back to the Mac. The system, the installed app and the build tools stay. A machine that has not run since it was last emptied is passed over, and one with another release's build in it is left to that release. Each is started, emptied and shut down in under a minute, or some minutes after Windows has updated itself, so `release-clean.sh` runs in the background.
 

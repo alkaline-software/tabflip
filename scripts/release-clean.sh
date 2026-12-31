@@ -8,7 +8,8 @@
 # The dev build may be running. Its files go with target/ and it keeps
 # running, since a running program holds what it has open; then it is
 # quit and /Applications/Tabflip.app is opened in its place, so the
-# installed copy must be a notarized release, or this refuses.
+# installed copy must be a notarized release, or this refuses. A Mac
+# need not have one (docs/release.md step 7): then nothing is opened.
 #
 #   scripts/release-clean.sh
 set -euo pipefail
@@ -19,8 +20,13 @@ fail() { print -u2 "release-clean: $1"; exit 1; }
 
 # ps, not pgrep: pgrep leaves out its own ancestors.
 running=$(ps -axo pid=,command= | awk -v t="$root/target/" 'index($0, t) && $2 != "awk"' || true)
-spctl -a -vv /Applications/Tabflip.app 2>&1 | grep -q "Notarized Developer ID" \
-  || fail "/Applications/Tabflip.app is not a notarized release (docs/release.md step 7)"
+app=/Applications/Tabflip.app
+installed=""
+if [[ -e "$app" ]]; then
+  installed=1
+  spctl -a -vv "$app" 2>&1 | grep -q "Notarized Developer ID" \
+    || fail "$app is not a notarized release (docs/release.md step 7)"
+fi
 
 # Images still in dist/ are a release's. A release not yet published may
 # be redone, and a redo wants them and the release builds.
@@ -42,14 +48,22 @@ machines=ok
 Rscript scripts/vm-clean.R || machines=left
 
 # Spotlight's names are matched without case ('…'c): an older bundle is tabflip.app.
-others=$(mdfind "kMDItemFSName == 'tabflip.app'c" | grep -vix "/Applications/Tabflip.app" || true)
+others=$(mdfind "kMDItemFSName == 'tabflip.app'c" | grep -vix "$app" || true)
 [[ -z "$others" ]] || fail "another Tabflip.app is on the disk; Launchpad and Spotlight list each one:
 $others"
-print "release-clean: only /Applications/Tabflip.app is left"
+if [[ -n "$installed" ]]; then
+  print "release-clean: only $app is left"
+else
+  print "release-clean: no Tabflip.app is on this Mac"
+fi
 if [[ -n "$running" ]]; then
-  print "release-clean: the build that was running has no files left; the installed one takes over"
   pkill -TERM -f "$root/target/" || true
-  sleep 1
-  open /Applications/Tabflip.app
+  if [[ -n "$installed" ]]; then
+    print "release-clean: the build that was running has no files left; the installed one takes over"
+    sleep 1
+    open "$app"
+  else
+    print "release-clean: the build that was running has no files left, and was quit"
+  fi
 fi
 [[ "$machines" == ok ]] || fail "a virtual machine was not emptied (above); run Rscript scripts/vm-clean.R again"
